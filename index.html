@@ -7216,8 +7216,8 @@ function renderCouponBalance(){
   }).join('');
   const wdRows = wds.map(w=> `
     <div class="review-block" style="display:flex; justify-content:space-between; gap:10px;">
-      <div><b>${w.method==='nagad'?'Nagad':'bKash'}</b> <span class="meta">${escapeHtml(w.number)} · ${fmtBnDate(w.requestedAt)}</span></div>
-      <div class="review-ans ${w.status==='paid'?'right':'wrong'}" style="margin:0;">৳${w.amount} — ${w.status==='paid' ? 'পাঠানো হয়েছে ✓' : 'Pending ⏳'}</div>
+      <div><b>${wdMethodLabel(w.method)}</b> <span class="meta">${w.number ? escapeHtml(w.number) + ' · ' : ''}${fmtBnDate(w.requestedAt)}</span></div>
+      <div class="review-ans ${w.status==='paid'?'right':'wrong'}" style="margin:0;">৳${w.amount} — ${w.status==='paid' ? (w.method==='cash' ? 'হাতে দেওয়া হয়েছে ✓' : 'পাঠানো হয়েছে ✓') : 'Pending ⏳'}</div>
     </div>`).join('');
   // old "gift box" request-code flow (only shown if such an old request is still open)
   const oldRequest = (history||[]).find(h=> h.status==='requested' && String(h.requestCode||'').indexOf('TREAT-') === 0);
@@ -7297,7 +7297,7 @@ async function renderCouponManage(){
       </div>
       ${b.marketing > 0 ? `<div class="meta" style="margin-top:6px;">🤝 এর মধ্যে মার্কেটিং বোনাস: <b>৳${b.marketing}</b></div>` : ''}
       ${b.hidden > 0 ? `<div class="meta" style="margin-top:6px;">🔒 লুকানো MCQ কুপন: ৳${b.hidden} (ছাত্র CQ শেষ করলে দেখাবে) <a class="link-back" onclick="rvRevealNow('${b.slug}')">👁️ এখনই দেখাও</a></div>` : ''}
-      ${b.balance > 0 ? `<button class="btn btn-primary btn-block" style="margin-top:8px;" onclick="settleCouponItem('${b.slug}')">✅ bKash/Nagad-এ পাঠিয়েছি, পরিশোধ করা হলো</button>` : ''}
+      ${b.balance > 0 ? `<button class="btn btn-primary btn-block" style="margin-top:8px;" onclick="settleCouponItem('${b.slug}')">✅ টাকা দিয়েছি (bKash/Nagad/হাতে), পরিশোধ করা হলো</button>` : ''}
     </div>`).join('');
   if(rows === '') rows = `<div class="empty-state">এখন কোনো অপরিশোধিত কুপন নেই।</div>`;
   app.innerHTML = `
@@ -7321,7 +7321,7 @@ async function renderCouponManage(){
   if(window.treatAddLoad) window.treatAddLoad();   // [v62]
 }
 window.settleCouponItem = async function(slug){
-  if(!confirm('তুমি কি নিশ্চিত যে bKash/Nagad দিয়ে টাকাটা পাঠিয়ে দিয়েছো? এই ব্যালেন্স এখন শূন্য করে দেওয়া হবে।')) return;
+  if(!confirm('তুমি কি নিশ্চিত যে টাকাটা দিয়ে দিয়েছো (bKash/Nagad বা হাতে)? এই ব্যালেন্স এখন শূন্য করে দেওয়া হবে।')) return;
   toast('আপডেট হচ্ছে...');
   await settleCouponsRemote(slug);
   toast('পরিশোধ হিসেবে মার্ক করা হয়েছে ✅');
@@ -10048,19 +10048,20 @@ window.saveClassPlanUI = async function(){
 };
 
 // ---------------- Withdraw (bKash / Nagad) — student ----------------
+window.wdMethodLabel = function(m){ return m === 'nagad' ? 'Nagad' : (m === 'cash' ? '💵 হাতে নগদ (অফলাইন)' : 'bKash'); };   // [v62]
 function normalizeBdPhone(raw){
   let n = String(raw||'').replace(/[০-৯]/g, d=> '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d+]/g, '');
   return n.replace(/^\+?88/, '');
 }
 function withdrawPendingHtml(pw){
-  const label = pw.method === 'nagad' ? 'Nagad' : 'bKash';
+  const label = wdMethodLabel(pw.method), isCash = pw.method === 'cash';
   const daysLeft = Math.max(0, Math.ceil((pw.dueAt - Date.now()) / 86400000));
   return `<div style="margin-top:14px; text-align:start; background:#FEF8EC; border:1.5px solid #F8DA9D; border-left:5px solid var(--gold); border-radius:10px; padding:12px 14px; line-height:1.7;">
     <div style="font-weight:700; color:#9B6A15; font-size:15px;">⏳ Withdraw অনুরোধ — Pending</div>
-    <div>৳${pw.amount} → <b>${label}</b> <span style="font-family:var(--font-mono); font-weight:700;">${escapeHtml(pw.number)}</span></div>
+    <div>৳${pw.amount} → <b>${label}</b>${isCash ? '' : ` <span style="font-family:var(--font-mono); font-weight:700;">${escapeHtml(pw.number)}</span>`}</div>
     <div style="font-size:13px;">অনুরোধের তারিখ: ${fmtBnDate(pw.requestedAt)}</div>
-    <div style="font-size:13.5px; margin-top:4px;"><b>১৪ দিনের মধ্যে</b> টাকা পাঠিয়ে দেওয়া হবে — সর্বোচ্চ <b>${fmtBnDate(pw.dueAt)}</b> পর্যন্ত (বাকি ${daysLeft} দিন)।</div>
-    <div style="font-size:12px; color:var(--pencil); margin-top:4px;">শিক্ষক টাকা পাঠালে এটা "পরিশোধিত" হয়ে যাবে। শিক্ষককে ইতিমধ্যে জানানো হয়েছে।</div>
+    <div style="font-size:13.5px; margin-top:4px;"><b>১৪ দিনের মধ্যে</b> টাকা ${isCash ? 'হাতে দিয়ে' : 'পাঠিয়ে'} দেওয়া হবে — সর্বোচ্চ <b>${fmtBnDate(pw.dueAt)}</b> পর্যন্ত (বাকি ${daysLeft} দিন)।</div>
+    <div style="font-size:12px; color:var(--pencil); margin-top:4px;">${isCash ? 'শিক্ষকের সাথে দেখা হলে (ক্লাসে / সামনাসামনি) টাকা হাতে পাবে — দিলে এটা "পরিশোধিত" হয়ে যাবে।' : 'শিক্ষক টাকা পাঠালে এটা "পরিশোধিত" হয়ে যাবে।'} শিক্ষককে ইতিমধ্যে জানানো হয়েছে।</div>
   </div>`;
 }
 function withdrawPanelHtml(balance){
@@ -10071,11 +10072,13 @@ function withdrawPanelHtml(balance){
       <div class="row">
         <button id="wdBtnBkash" class="btn btn-outline" onclick="wdPickMethod('bkash')">bKash</button>
         <button id="wdBtnNagad" class="btn btn-outline" onclick="wdPickMethod('nagad')">Nagad</button>
+        <button id="wdBtnCash" class="btn btn-outline" onclick="wdPickMethod('cash')">💵 হাতে নেব (অফলাইন)</button>
       </div>
       <div id="wdNumberBox" style="display:none; margin-top:14px;">
         <label class="field-label" id="wdNumLabel">নম্বর</label>
         <input type="tel" id="wdNumber" inputmode="numeric" maxlength="16" placeholder="01XXXXXXXXX" style="font-family:var(--font-mono); font-weight:700;">
-        <p class="hint">পরিমাণ: <b>৳${balance}</b>। নম্বরটা যে অ্যাকাউন্টে টাকা নেবে সেটার ব্যক্তিগত নম্বর হতে হবে।</p>
+        <p class="hint" id="wdHintNum">পরিমাণ: <b>৳${balance}</b>। নম্বরটা যে অ্যাকাউন্টে টাকা নেবে সেটার ব্যক্তিগত নম্বর হতে হবে।</p>
+        <p class="hint" id="wdHintCash" style="display:none;">পরিমাণ: <b>৳${balance}</b>। শিক্ষক তোমাকে <b>হাতে নগদ</b> টাকা দিয়ে দেবেন (শিক্ষকের সাথে দেখা হলে / ক্লাসে) — bKash/Nagad নম্বর লাগবে না।</p>
         <button id="wdSubmitBtn" class="btn btn-primary btn-block" onclick="wdSubmit()">✅ Request পাঠাও</button>
       </div>
       <div id="wdStatus" style="margin-top:10px;"></div>
@@ -10088,30 +10091,35 @@ window.wdToggle = function(){
 };
 window.wdPickMethod = function(method){
   window.__wdMethod = method;
-  const label = method === 'nagad' ? 'Nagad' : 'bKash';
-  const colors = { bkash:'#E2136E', nagad:'#F6921E' };
-  ['bkash','nagad'].forEach(m=>{
-    const b = document.getElementById(m === 'bkash' ? 'wdBtnBkash' : 'wdBtnNagad');
+  const colors = { bkash:'#E2136E', nagad:'#F6921E', cash:'#2E9E5B' }, ids = { bkash:'wdBtnBkash', nagad:'wdBtnNagad', cash:'wdBtnCash' };
+  Object.keys(ids).forEach(m=>{
+    const b = document.getElementById(ids[m]);
     if(!b) return;
     const on = m === method;
     b.style.background = on ? colors[m] : 'transparent';
     b.style.color = on ? '#fff' : 'var(--ink)';
     b.style.borderColor = on ? colors[m] : 'var(--rule)';
   });
+  const cash = method === 'cash', lab = document.getElementById('wdNumLabel'), inp = document.getElementById('wdNumber');
   document.getElementById('wdNumberBox').style.display = 'block';
-  document.getElementById('wdNumLabel').textContent = `তোমার ${label} নম্বর`;
-  const inp = document.getElementById('wdNumber'); if(inp) inp.focus();
+  if(lab) lab.style.display = cash ? 'none' : '';
+  if(inp) inp.style.display = cash ? 'none' : '';
+  const hn = document.getElementById('wdHintNum'), hc = document.getElementById('wdHintCash');
+  if(hn) hn.style.display = cash ? 'none' : '';
+  if(hc) hc.style.display = cash ? '' : 'none';
+  if(!cash){ if(lab) lab.textContent = `তোমার ${method === 'nagad' ? 'Nagad' : 'bKash'} নম্বর`; if(inp) inp.focus(); }
 };
 window.wdSubmit = async function(){
   const { slug, name, balance } = state;
   let requestAmount = state.unrequestedBalance != null ? state.unrequestedBalance : balance;
   if(!(requestAmount > 0)) requestAmount = balance;   // পুরনো TREAT- অনুরোধের ক্ষেত্রে
   const method = window.__wdMethod;
-  if(!method){ toast('আগে bKash বা Nagad বাছো'); return; }
-  const number = normalizeBdPhone((document.getElementById('wdNumber')||{}).value);
-  if(!/^01[3-9]\d{8}$/.test(number)){ toast('সঠিক ১১ সংখ্যার মোবাইল নম্বর দাও (01XXXXXXXXX)'); return; }
+  if(!method){ toast('আগে bKash, Nagad বা হাতে নেওয়া বাছো'); return; }
+  const isCash = method === 'cash';
+  const number = isCash ? '' : normalizeBdPhone((document.getElementById('wdNumber')||{}).value);
+  if(!isCash && !/^01[3-9]\d{8}$/.test(number)){ toast('সঠিক ১১ সংখ্যার মোবাইল নম্বর দাও (01XXXXXXXXX)'); return; }
   const label = method === 'nagad' ? 'Nagad' : 'bKash';
-  if(!confirm(`৳${requestAmount} — ${label} নম্বর ${number}-এ পাঠানোর অনুরোধ করবে? (১৪ দিনের মধ্যে পাঠানো হবে)`)) return;
+  if(!confirm(isCash ? `৳${requestAmount} — শিক্ষকের কাছ থেকে হাতে নগদ নেওয়ার অনুরোধ করবে? (১৪ দিনের মধ্যে হাতে দেওয়া হবে)` : `৳${requestAmount} — ${label} নম্বর ${number}-এ পাঠানোর অনুরোধ করবে? (১৪ দিনের মধ্যে পাঠানো হবে)`)) return;
 
   const btn = document.getElementById('wdSubmitBtn'), st = document.getElementById('wdStatus');
   if(btn) btn.disabled = true;
@@ -10128,7 +10136,7 @@ window.wdSubmit = async function(){
   if(btn) btn.disabled = false;
   const msgs = {
     invalid_number: 'নম্বরটা সঠিক নয় — ১১ সংখ্যার (01XXXXXXXXX) নম্বর দাও',
-    invalid_method: 'bKash বা Nagad বাছো',
+    invalid_method: 'bKash, Nagad বা হাতে নেওয়া বাছো',
     no_balance: 'তোমার ব্যালেন্স নেই',
     already_pending: 'তোমার একটা Withdraw অনুরোধ আগে থেকেই Pending আছে',
     network: 'ইন্টারনেট সমস্যা — আবার চেষ্টা করো',
@@ -10157,14 +10165,14 @@ async function renderWithdrawManage(){
   const pendingRows = pending.map((w,idx)=>{
     const late = w.dueAt < now;
     const days = Math.ceil(Math.abs(w.dueAt - now) / 86400000);
-    const label = w.method === 'nagad' ? 'Nagad' : 'bKash';
-    const color = w.method === 'nagad' ? '#F6921E' : '#E2136E';
+    const isCash = w.method === 'cash', label = wdMethodLabel(w.method);
+    const color = isCash ? '#2E9E5B' : (w.method === 'nagad' ? '#F6921E' : '#E2136E');
     return `<div class="exam-item" style="border:1.5px solid ${late ? 'var(--red)' : '#F8DA9D'}; background:${late ? '#FFF6F5' : '#FFFBF3'};">
       <div class="row-top">
         <div>
           <h3 style="margin-bottom:2px;">${escapeHtml(w.studentName)}</h3>
           <div class="meta"><span style="background:${color}; color:#fff; border-radius:10px; padding:1px 9px; font-weight:700; font-size:11.5px;">${label}</span>
-            <span style="font-family:var(--font-mono); font-weight:700; font-size:14.5px; color:${w.number?'var(--ink)':'var(--red)'}; ${w.number?'user-select:all; cursor:pointer;':''}" ${w.number?`onclick="selectNumberText(this)"`:''}>${w.number ? escapeHtml(w.number) : '⚠️ নম্বর পাওয়া যায়নি (পুরনো রিকোয়েস্ট)'}</span>
+            ${isCash ? '<span style="font-weight:700; color:#17663A;">হাতে নগদ দিতে হবে</span>' : `<span style="font-family:var(--font-mono); font-weight:700; font-size:14.5px; color:${w.number?'var(--ink)':'var(--red)'}; ${w.number?'user-select:all; cursor:pointer;':''}" ${w.number?`onclick="selectNumberText(this)"`:''}>${w.number ? escapeHtml(w.number) : '⚠️ নম্বর পাওয়া যায়নি (পুরনো রিকোয়েস্ট)'}</span>`}
             <a class="link-back" onclick="toggleWdDetails(${idx})" id="wdDetailsLink${idx}">🔍 বিস্তারিত</a></div>
         </div>
         <div class="score-big score-pass" style="font-size:19px;">৳${w.amount}</div>
@@ -10172,12 +10180,12 @@ async function renderWithdrawManage(){
       <div class="meta" style="margin-top:6px;">অনুরোধ: ${fmtBnDate(w.requestedAt)} · শেষ তারিখ: <b>${fmtBnDate(w.dueAt)}</b> ·
         ${late ? `<b style="color:var(--red);">⚠️ ${days} দিন দেরি হয়েছে</b>` : `বাকি ${days} দিন`}</div>
       <div id="wdDetails${idx}" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed var(--rule);"></div>
-      <button class="btn btn-primary btn-block" style="margin-top:10px;" onclick="markWdPaid('${w.id}', ${idx})">✅ টাকা পাঠিয়েছি (Paid)</button>
+      <button class="btn btn-primary btn-block" style="margin-top:10px;" onclick="markWdPaid('${w.id}', ${idx})">${isCash ? '✅ হাতে টাকা দিয়েছি (Paid)' : '✅ টাকা পাঠিয়েছি (Paid)'}</button>
     </div>`;
   }).join('');
   const paidRows = paid.map(w=> `
     <div class="review-block" style="display:flex; justify-content:space-between; gap:10px;">
-      <div><b>${escapeHtml(w.studentName)}</b> <span class="meta">· ${w.method==='nagad'?'Nagad':'bKash'} ${escapeHtml(w.number)}</span><br>
+      <div><b>${escapeHtml(w.studentName)}</b> <span class="meta">· ${wdMethodLabel(w.method)} ${escapeHtml(w.number)}</span><br>
         <span class="meta">পাঠানো: ${fmtBnDate(w.paidAt || w.requestedAt)}</span></div>
       <div class="score-big score-pass">৳${w.amount} ✓</div>
     </div>`).join('');
@@ -10186,7 +10194,7 @@ async function renderWithdrawManage(){
     ${header('Withdraw অনুরোধ')}
     <div class="card">
       <h2>💸 Pending অনুরোধ ${pending.length ? `<span class="q-tag">${pending.length}টি · মোট ৳${total}</span>` : ''}</h2>
-      <p class="hint">স্টুডেন্ট bKash/Nagad নম্বর দিয়ে অনুরোধ করলে এখানে আসে (সাথে তোমার ইমেইলেও নোটিফিকেশন যায়)। অনুরোধের পর <b>১৪ দিনের মধ্যে</b> টাকা পাঠাতে হবে — সবচেয়ে আগে শেষ হবে যেটা সেটা উপরে দেখানো হয়। টাকা পাঠানোর পর "Paid" চাপো।</p>
+      <p class="hint">স্টুডেন্ট bKash/Nagad নম্বর দিয়ে (বা "💵 হাতে নেব" বেছে) অনুরোধ করলে এখানে আসে (সাথে তোমার ইমেইলেও নোটিফিকেশন যায়)। অনুরোধের পর <b>১৪ দিনের মধ্যে</b> টাকা পাঠাতে হবে — সবচেয়ে আগে শেষ হবে যেটা সেটা উপরে দেখানো হয়। টাকা পাঠানোর পর "Paid" চাপো।</p>
       ${pendingRows || `<div class="empty-state">এখন কোনো Pending অনুরোধ নেই ✅</div>`}
     </div>
     ${paidRows ? `<div class="card"><h3>সর্বশেষ পরিশোধিত</h3>${paidRows}</div>` : ''}
@@ -10223,15 +10231,15 @@ window.toggleWdDetails = async function(idx){
       <span>৳${h.amount}</span>
     </div>`).join('');
   box.innerHTML = `
-    <div class="meta" style="margin-bottom:8px;">নম্বর (ট্যাপ করে সিলেক্ট করে ম্যানুয়ালি কপি করো):</div>
-    <div style="font-family:var(--font-mono); font-weight:700; font-size:17px; color:${w.number?'var(--ink)':'var(--red)'}; user-select:all; cursor:pointer; background:#F5F9FE; padding:8px 12px; border-radius:7px; text-align:center;" onclick="selectNumberText(this)">${w.number ? escapeHtml(w.number) : '⚠️ নম্বর পাওয়া যায়নি (পুরনো রিকোয়েস্ট)'}</div>
+    ${w.method === 'cash' ? `<div class="meta" style="margin-bottom:8px;color:#17663A;font-weight:700;">💵 অফলাইন — হাতে নগদ দিতে হবে (নম্বর লাগবে না)।</div>` : `    <div class="meta" style="margin-bottom:8px;">নম্বর (ট্যাপ করে সিলেক্ট করে ম্যানুয়ালি কপি করো):</div>
+    <div style="font-family:var(--font-mono); font-weight:700; font-size:17px; color:${w.number?'var(--ink)':'var(--red)'}; user-select:all; cursor:pointer; background:#F5F9FE; padding:8px 12px; border-radius:7px; text-align:center;" onclick="selectNumberText(this)">${w.number ? escapeHtml(w.number) : '⚠️ নম্বর পাওয়া যায়নি (পুরনো রিকোয়েস্ট)'}</div>`}
     <div style="margin-top:10px;"><b>যেসব পরীক্ষা থেকে এই টাকা এসেছে:</b></div>
     ${examRows || '<p class="hint">কোনো পরীক্ষার তথ্য পাওয়া যায়নি (settled হয়ে গেছে হয়তো)।</p>'}
   `;
 };
 window.markWdPaid = async function(id, idx){
   const w = (window.__wdList||[])[idx];
-  if(!confirm(`${w ? w.studentName + ' — ৳' + w.amount + ' ' + (w.method==='nagad'?'Nagad':'bKash') + ' ' + w.number + '-এ' : ''} টাকা পাঠিয়ে দিয়েছো? এটা "পরিশোধিত" হয়ে যাবে।`)) return;
+  if(!confirm(`${w ? w.studentName + ' — ৳' + w.amount + ' ' + (w.method==='cash' ? 'হাতে নগদ' : (w.method==='nagad'?'Nagad':'bKash') + ' ' + w.number + '-এ') : ''} টাকা ${w && w.method==='cash' ? 'হাতে দিয়ে দিয়েছো' : 'পাঠিয়ে দিয়েছো'}? এটা "পরিশোধিত" হয়ে যাবে।`)) return;
   toast('আপডেট হচ্ছে...');
   const res = await postToScript('markWithdrawalPaid', { id });
   if(res){ toast('পরিশোধিত হিসেবে মার্ক হয়েছে ✅'); go('withdrawManage'); }
