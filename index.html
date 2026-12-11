@@ -33170,5 +33170,77 @@ window.PagePicker = PagePicker;
   } }; render.__guard = true;
 }catch(e){} })();
 </script>
+<style>#xFab{position:fixed;right:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:9990;border:0;border-radius:28px;padding:12px 16px;background:#14532d;color:#fff;font:inherit}
+#xBox{position:fixed;inset:0;z-index:9991;background:#fff;color:#17201a;overflow:auto;padding:14px;display:none}#xBox input,#xBox select,#xBox button{font:inherit;padding:9px;margin:4px 0;max-width:100%;color:#17201a;background:#fff;border:1px solid #9aa89f;border-radius:8px}#xBox .it{border-bottom:1px solid #ddd;padding:8px 0}</style>
+<button id="xFab" onclick="X.open()">🎙️ খোঁজ / HW খাতা</button><div id="xBox"></div>
+<script>
+(function(){
+const $=i=>document.getElementById(i),e=s=>escapeHtml(String(s||''));
+let D={sets:[],students:{}},items=[],found=[];
+const who=()=>({t:!!getLoggedTeacher(),s:getLoggedStudent()});
+async function call(a,p){const w=who();try{const r=await postToScriptRaw(a,Object.assign({slug:w.s?w.s.slug:''},p));if(r.status!=='success')alert(r.message||'হয়নি');return r;}catch(x){alert('নেট দেখো, আবার চেষ্টা করো');return {};}}
+function file(id){return new Promise((ok,no)=>{const f=$(id).files[0];if(!f){alert('ফাইল দাও');return no();}const r=new FileReader();r.onload=()=>{if(!/^image/.test(f.type))return ok({mime:f.type,data:r.result.split(',')[1]});const m=new Image();m.onload=()=>{const k=Math.min(1,1600/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=m.width*k;c.height=m.height*k;c.getContext('2d').drawImage(m,0,0,c.width,c.height);ok({mime:'image/jpeg',data:c.toDataURL('image/jpeg',.8).split(',')[1]});};m.src=r.result;};r.readAsDataURL(f);});}
+const opts=()=>D.sets.map(s=>`<option value="${e(s.id)}">${e(s.title)}${who().t&&s.owner!=='ALL'?' ('+e(D.students[s.owner]||s.owner)+')':''}</option>`).join('');
+const X=window.X={
+async open(){const w=who();if(!w.t&&!w.s){alert('আগে লগইন করো');return;}$('xBox').style.display='block';$('xBox').innerHTML='লোড হচ্ছে...';const r=await call('askXInit');if(r.sets)D=r;X.tab('find');},
+close(){$('xBox').style.display='none';},
+tab(n){const t=who().t;let h=`<button onclick="X.close()">✕ বন্ধ</button> <button onclick="X.tab('find')">খোঁজো</button> <button onclick="X.tab('hw')">HW খাতা</button>${t?' <button onclick="X.tab(\'com\')">কমন চেক</button>':''}<hr>`;
+if(n==='find')h+=`<p>বলো বা লেখো: কোন স্লাইড বা ম্যাথ চাও?</p><input id="xQ" placeholder="যেমন: Kp Kc এর স্লাইড"> <button onclick="X.mic()">🎙️ বলো</button> <button onclick="X.find()">খুঁজো</button><div id="xO"></div>`;
+if(n==='hw')h+=`<h3>প্রশ্নের ফাইল আপলোড (ছবি/PDF)</h3><input id="xT" placeholder="অধ্যায়ের নাম"><input type="file" id="xF" accept="image/*,application/pdf"><button onclick="X.add()">ফাইল রাখো</button>${t?'':`<h3>সমাধান জমা দাও</h3><select id="xS">${opts()}</select><br><input id="xR" placeholder="অনুশীলনী ও নম্বর: 1.1 4"><input type="file" id="xA" accept="image/*"><button onclick="X.submit()">জমা দাও</button><div id="xO"></div>`}<h3>${t?'ছাত্রদের খাতা':'আমার HW নোট'}</h3><button onclick="X.book()">সিরিয়ালে দেখাও</button><div id="xB"></div>`;
+if(n==='com')h+=`<p>পরীক্ষার প্রশ্ন (ছবি/PDF)</p><input type="file" id="xE" accept="image/*,application/pdf"><br><select id="xU">${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select><p>এই ছাত্রের প্রশ্ন ব্যাংক, নোট, আপলোড করা ফাইল আর পড়ানো টপিক সবকিছুর সাথে মেলানো হবে।</p><button onclick="X.common()">মিলিয়ে দেখুন</button><div id="xO"></div>`;
+$('xBox').innerHTML=h;},
+mic(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert('এই ব্রাউজারে ভয়েস নেই, লিখে খুঁজো');return;}const r=new R();r.lang='bn-BD';r.onresult=v=>{$('xQ').value=v.results[0][0].transcript;X.find();};r.start();},
+async find(){const q=$('xQ').value.trim();if(!q)return;$('xO').innerHTML='খুঁজছি...';const r=await call('askXFind',{q});found=r.hits||[];
+$('xO').innerHTML=found.length?`<p>${r.total}টি পাওয়া গেছে${r.total>found.length?', প্রথম '+found.length+'টি দেখাচ্ছি':''}</p>`+found.map((i,k)=>`<div class="it"><b>${e(i.label)}</b><br>${e(i.type==='q'?i.text:i.text.slice(0,120))}${i.type==='q'?'':`<br><button onclick="X.go(${k})">খোলো</button>`}</div>`).join(''):'কিছু পাওয়া যায়নি, অন্যভাবে বলো';try{renderAllMath($('xO'));}catch(x){}},
+async go(k){const i=found[k];if(i.type==='set'){X.tab('hw');if($('xS'))$('xS').value=i.id;return;}const n=(await getAllNotes()).find(n=>String(n.id)===i.id);if(!n){alert('নোটটা পাওয়া যায়নি');return;}X.close();window.__notesListCtx={subject:n.subject,items:[n]};await viewNoteSlide(0);if(i.slide)goNoteSlideNav(i.slide);},
+async add(){const title=$('xT').value.trim();if(!title){alert('অধ্যায়ের নাম দাও');return;}const f=await file('xF');if(f.data.length>14e6){alert('ফাইল ১০ MB-এর কম দাও');return;}const r=await call('askXAdd',Object.assign({title},f));if(r.status==='success'){const n=await call('askXInit');if(n.sets)D=n;X.tab('hw');}},
+async submit(){const s=$('xR').value.replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).trim(),m=s.match(/^(\d+(?:\.\d+)*)[\s,#-]+(\w+)$/);if(!m){alert('এভাবে লেখো: 1.1 4');return;}const f=await file('xA');$('xO').textContent='AI খাতা দেখছে...';const r=await call('askXSubmit',Object.assign({setId:$('xS').value,ex:m[1],no:m[2]},f));$('xO').innerHTML=r.status==='success'?`<p><b>${e(r.verdict)}</b>: ${e(r.feedback)}</p>`:'';if(r.status==='success')$('xR').value='';},
+async book(){const r=await call('askXMine');const c=(a,b)=>a.localeCompare(b,'bn',{numeric:true});const d=(r.data||[]).sort((a,b)=>c(a.name,b.name)||c(a.title,b.title)||c(a.ex,b.ex)||c(a.no,b.no));let last='';
+$('xB').innerHTML=d.map(x=>{const g=(x.name?x.name+' — ':'')+x.title,head=g!==last?`<h3>${e(g)}</h3>`:'';last=g;return head+`<div class="it"><b>${e(x.ex)} এর ${e(x.no)}</b> (${e(x.v)})<br>${e(x.q)}<br><small>${e(x.fb)}</small><br><button onclick="X.img('${e(x.id)}',this)">আমার খাতা দেখাও</button></div>`;}).join('')||'এখনো কিছু জমা নেই';},
+async img(id,b){const r=await call('askXImg',{id});if(r.data)b.outerHTML=`<img style="max-width:100%" src="data:image/jpeg;base64,${r.data}">`;},
+async common(){const f=await file('xE');$('xO').textContent='মেলাচ্ছি...';const r=await call('askXCommon',Object.assign({student:$('xU').value},f));if(!r.items){$('xO').textContent='';return;}
+const L={same:'হুবহু কমন',type:'টাইপ কমন',out:'বাইরে থেকে'},n=r.items.length;const pc=k=>Math.round(r.items.filter(i=>i.kind===k).length*100/n);
+X.rep=`<p>${e(r.note)}</p><h2>কমন রিপোর্ট: ${e(D.students[$('xU').value])}</h2><p>${new Date().toLocaleDateString('bn-BD')}, মোট ${n}টি প্রশ্ন</p><p>${Object.keys(L).map(k=>`<b>${L[k]}: ${pc(k)}%</b>`).join('<br>')}</p><table border="1" cellpadding="6" style="border-collapse:collapse;width:100%"><tr><th>প্রশ্ন</th><th>ধরন</th><th>কোথায় মিলেছে</th></tr>${r.items.map(i=>`<tr><td>${e(i.q)}</td><td>${L[i.kind]||e(i.kind)}</td><td>${e(i.match)}</td></tr>`).join('')}</table>`;
+$('xO').innerHTML=`<button onclick="X.pdf()">PDF বানাও / সেভ করো</button>`+X.rep;},
+pdf(){const w=window.open('','_blank');if(!w){alert('পপ-আপ চালু করো');return;}w.document.write('<meta charset="utf-8"><title>কমন রিপোর্ট</title>'+X.rep);w.document.close();setTimeout(()=>w.print(),500);}
+};
+})();
+</script>
+<style>#tPill{position:fixed;left:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:9990;border:0;border-radius:28px;padding:12px 16px;background:#7c2d12;color:#fff;font:inherit;display:none}
+#tBox{position:fixed;inset:0;z-index:9992;background:#fff;color:#17201a;overflow:auto;padding:14px;display:none}#tBox input,#tBox textarea,#tBox button{font:inherit;padding:9px;margin:4px 0;max-width:100%;color:#17201a;background:#fff;border:1px solid #9aa89f;border-radius:8px}
+#tRing{width:170px;height:170px;border-radius:50%;margin:10px auto;display:grid;place-items:center}#tRing div{width:132px;height:132px;border-radius:50%;background:#fff;display:grid;place-items:center;text-align:center}
+#tBars{display:flex;gap:6px;height:130px;align-items:flex-end}#tBars button{flex:1;height:100%;padding:0;border:0;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}#tBars i{width:100%;background:#c2410c;border-radius:4px 4px 0 0}</style>
+<button id="tPill" onclick="T.open()"></button><div id="tBox"></div>
+<script>
+(function(){
+const $=i=>document.getElementById(i);let D=null,who='';
+const hm=m=>{m=Math.round(m);return m<60?m+' মি':Math.floor(m/60)+' ঘ '+(m%60?m%60+' মি':'');};
+const iso=d=>d.toISOString().slice(0,10),sum=k=>{const x=D.days[k];return x?x.hw+x.rev+x.exam+x.self:0;};
+const call=async(a,p)=>{try{const r=await postToScriptRaw(a,Object.assign({slug:who},p));if(r.status!=='success')alert(r.message||'হয়নি');return r;}catch(x){return {};}};
+function span(a,n){let s=0;for(let i=0;i<n;i++){const d=new Date(a);d.setUTCDate(d.getUTCDate()+i);s+=sum(iso(d));}return s;}
+function line(name,done,goal){const p=Math.round(done*100/goal);return `<p><b>${name}: ${p}%</b><br>পড়েছ ${hm(done)}, বাকি ${hm(Math.max(0,goal-done))}</p><progress style="width:100%" max="100" value="${p}"></progress>`;}
+function draw(){const t=D.target,now=new Date(D.today+'T00:00:00Z'),done=sum(D.today),p=Math.round(done*100/t);
+const ws=new Date(now);ws.setUTCDate(now.getUTCDate()-(now.getUTCDay()+1)%7);
+const ms=new Date(D.today.slice(0,8)+'01T00:00:00Z'),len=new Date(Date.UTC(now.getUTCFullYear(),now.getUTCMonth()+1,0)).getUTCDate();
+const names=['শনি','রবি','সোম','মঙ্গল','বুধ','বৃহ','শুক্র'];
+const bars=names.map((n,i)=>{const d=new Date(ws);d.setUTCDate(ws.getUTCDate()+i);const k=iso(d);return `<button onclick="T.day('${k}')"><i style="height:${Math.min(100,sum(k)*100/t)*.75}%"></i><small>${n}</small></button>`;}).join('');
+$('tPill').textContent='⏱️ আজ '+p+'%';
+$('tBox').innerHTML=`<button onclick="T.close()">✕ বন্ধ</button><div id="tRing" style="background:conic-gradient(#c2410c ${Math.min(p,100)}%,#eee 0)"><div><b>আজ ${p}%<br>${hm(done)}</b><small>বাকি ${hm(Math.max(0,t-done))}</small></div></div>
+<div id="tBars">${bars}</div><p id="tDay">দিনের বারে চাপলে হিসাব দেখাবে</p>${line('এই সপ্তাহ',span(ws,7),t*7)}${line('এই মাস',span(ms,len),t*len)}
+<h3>আজ আর কী পড়লে?</h3><textarea id="tTxt" rows="3" style="width:100%" placeholder="যেমন: pH এর ৫টা সূত্র মুখস্থ করেছি"></textarea><button onclick="T.mic()">🎙️ বলো</button> <input type="file" id="tPic" accept="image/*"> <button id="tAdd" onclick="T.log()">হিসাবে যোগ করো</button>
+<p>দৈনিক টার্গেট (ঘণ্টা): <input id="tGoal" type="number" min="0.5" max="16" step="0.5" value="${t/60}" style="width:80px"> <button onclick="T.goal()">সেভ</button></p><small>সব সময় আনুমানিক।</small>`;}
+async function load(){const r=await call('askXTimeGet');if(r.days){D=r;draw();$('tPill').style.display='block';return true;}}
+window.T={
+async open(){$('tBox').style.display='block';await load();},close(){$('tBox').style.display='none';},
+day(k){const x=D.days[k]||{hw:0,rev:0,exam:0,self:0,n:0};$('tDay').textContent=`${k}: মোট ${hm(sum(k))}, প্রশ্ন ${x.n}টি (HW ${hm(x.hw)}, রিভিশন ${hm(x.rev)}, পরীক্ষা ${hm(x.exam)}, নিজে ${hm(x.self)})`;},
+mic(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert('ভয়েস নেই, লিখে দাও');return;}const r=new R();r.lang='bn-BD';r.onresult=v=>{$('tTxt').value+=' '+v.results[0][0].transcript;};r.start();},
+log(){const text=$('tTxt').value.trim(),f=$('tPic').files[0];if(!text&&!f){alert('কী পড়েছ লেখো বা ছবি দাও');return;}
+const send=async img=>{$('tAdd').disabled=true;const r=await call('askXTimeLog',Object.assign({text},img));if(r.status==='success'){alert('যোগ হলো আনুমানিক '+hm(r.minutes));await load();}else $('tAdd').disabled=false;};
+if(!f)return send({});const m=new Image();m.onload=()=>{const k=Math.min(1,1600/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=m.width*k;c.height=m.height*k;c.getContext('2d').drawImage(m,0,0,c.width,c.height);send({mime:'image/jpeg',data:c.toDataURL('image/jpeg',.8).split(',')[1]});};m.src=URL.createObjectURL(f);},
+async goal(){await call('askXTimeTarget',{minutes:Number($('tGoal').value)*60});await load();}
+};
+setInterval(async()=>{const s=getLoggedTeacher()?null:getLoggedStudent(),k=s?s.slug:'';if(k===who)return;who=k;$('tPill').style.display=$('tBox').style.display='none';if(k&&await load())$('tBox').style.display='block';},2000);
+})();
+</script>
 </body>
 </html>
