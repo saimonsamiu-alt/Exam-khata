@@ -33181,14 +33181,16 @@ const who=()=>({t:!!getLoggedTeacher(),s:getLoggedStudent()});
 async function call(a,p){const w=who();try{const r=await postToScriptRaw(a,Object.assign({slug:w.s?w.s.slug:''},p));if(r.status!=='success')alert(r.message||'হয়নি');return r;}catch(x){alert('নেট দেখো, আবার চেষ্টা করো');return {};}}
 function file(id){return new Promise((ok,no)=>{const f=$(id).files[0];if(!f){alert('ফাইল দাও');return no();}const r=new FileReader();r.onload=()=>{if(!/^image/.test(f.type))return ok({mime:f.type,data:r.result.split(',')[1]});const m=new Image();m.onload=()=>{const k=Math.min(1,1600/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=m.width*k;c.height=m.height*k;c.getContext('2d').drawImage(m,0,0,c.width,c.height);ok({mime:'image/jpeg',data:c.toDataURL('image/jpeg',.8).split(',')[1]});};m.src=r.result;};r.readAsDataURL(f);});}
 const opts=()=>D.sets.map(s=>`<option value="${e(s.id)}">${e(s.title)}${who().t&&s.owner!=='ALL'?' ('+e(D.students[s.owner]||s.owner)+')':''}</option>`).join('');
+async function cq(a,p,tries){tries=tries||3;let last={};for(let k=0;k<tries;k++){if(X.stop)return {status:'error',message:'থামানো হয়েছে'};try{const w=who();const r=await postToScriptRaw(a,Object.assign({slug:w.s?w.s.slug:''},p));if(r&&r.status==='success')return r;last=r||{};}catch(x){last={status:'error',message:'নেট সমস্যা'};}await new Promise(o=>setTimeout(o,1500*(k+1)));}return last;}
 const X=window.X={
 async open(){const w=who();if(!w.t&&!w.s){alert('আগে লগইন করো');return;}$('xBox').style.display='block';$('xBox').innerHTML='লোড হচ্ছে...';const r=await call('askXInit');if(r.sets)D=r;X.tab('find');},
 close(){$('xBox').style.display='none';},
-tab(n){const t=who().t;let h=`<button onclick="X.close()">✕ বন্ধ</button> <button onclick="X.tab('find')">খোঁজো</button> <button onclick="X.tab('hw')">HW খাতা</button>${t?' <button onclick="X.tab(\'com\')">কমন চেক</button>':''}<hr>`;
+tab(n){const t=who().t;let h=`<button onclick="X.close()">✕ বন্ধ</button> <button onclick="X.tab('find')">খোঁজো</button> <button onclick="X.tab('hw')">HW খাতা</button> <button onclick="X.tab('com')">কমন চেক</button> <button onclick="X.tab('syl')">সিলেবাস</button><hr>`;
 if(n==='find')h+=`<p>বলো বা লেখো: কোন স্লাইড বা ম্যাথ চাও?</p><input id="xQ" placeholder="যেমন: Kp Kc এর স্লাইড"> <button onclick="X.mic()">🎙️ বলো</button> <button onclick="X.find()">খুঁজো</button><div id="xO"></div>`;
 if(n==='hw')h+=`<h3>প্রশ্নের ফাইল আপলোড (ছবি/PDF)</h3><input id="xT" placeholder="অধ্যায়ের নাম"><input type="file" id="xF" accept="image/*,application/pdf"><button onclick="X.add()">ফাইল রাখো</button>${t?'':`<h3>সমাধান জমা দাও</h3><select id="xS">${opts()}</select><br><input id="xR" placeholder="অনুশীলনী ও নম্বর: 1.1 4"><input type="file" id="xA" accept="image/*"><button onclick="X.submit()">জমা দাও</button><div id="xO"></div>`}<h3>${t?'ছাত্রদের খাতা':'আমার HW নোট'}</h3><button onclick="X.book()">সিরিয়ালে দেখাও</button><div id="xB"></div>`;
-if(n==='com')h+=`<p>পরীক্ষার প্রশ্ন (ছবি/PDF)</p><input type="file" id="xE" accept="image/*,application/pdf"><br><select id="xU">${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select><p>এই ছাত্রের প্রশ্ন ব্যাংক, নোট, আপলোড করা ফাইল আর পড়ানো টপিক সবকিছুর সাথে মেলানো হবে।</p><button onclick="X.common()">মিলিয়ে দেখুন</button><div id="xO"></div>`;
-$('xBox').innerHTML=h;},
+if(n==='syl')h+=`<h3>সিলেবাস আপলোড</h3><input id="xSt" placeholder="নাম (যেমন: CT-3 পদার্থ)"><br><textarea id="xSx" rows="3" style="width:100%" placeholder="সিলেবাস লিখে দাও (ঐচ্ছিক)"></textarea><br><input type="file" id="xSf" accept="image/*,application/pdf" multiple> ${t?`<select id="xSU"><option value="">সবার জন্য / সব সিলেবাস</option>${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select>`:''}<button onclick="X.sylAdd()">সেভ করো</button><div id="xSm"></div><h3>সেভ করা সিলেবাস</h3><div id="xSL"></div><div id="xSV"></div>`;
+if(n==='com')h+=`<h3>কমন চেক</h3><p>পরীক্ষার প্রশ্নের সব পাতার ছবি/PDF একসাথে বেছে নাও (৬–১০ পাতা হলেও চলবে)।</p><input type="file" id="xE" accept="image/*,application/pdf" multiple><div id="xEl"></div>${t?`<select id="xU">${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select>`:''}<p>${t?'এই ছাত্রের':'তোমার'} HW, রিভিশন/প্রশ্ন ব্যাংক, ক্লাস নোট, মাই নোট, পরীক্ষা, প্র্যাকটিস আর আপলোড করা ফাইল — সব একসাথে মেলানো হবে। বড় হলে কয়েক মিনিট লাগতে পারে, কিন্তু কিছু বাদ যাবে না।</p><p><label><input type="checkbox" id="xFull"> পুরো স্ক্যান (বেশি সময় লাগে, ট্যাগের উপর নির্ভর করে না)</label></p><p>সিলেবাস (ঐচ্ছিক): <select id="xSyl"><option value="">— দিচ্ছি না —</option></select></p><button onclick="X.common()">মিলিয়ে দেখুন</button> <button onclick="X.stopC()">থামাও</button><div id="xO"></div>`;
+$('xBox').innerHTML=h;if(n==='com')X.cwire();if(n==='syl')X.sylInit();},
 mic(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert('এই ব্রাউজারে ভয়েস নেই, লিখে খুঁজো');return;}const r=new R();r.lang='bn-BD';r.onresult=v=>{$('xQ').value=v.results[0][0].transcript;X.find();};r.start();},
 async find(){const q=$('xQ').value.trim();if(!q)return;$('xO').innerHTML='খুঁজছি...';const r=await call('askXFind',{q});found=r.hits||[];
 $('xO').innerHTML=found.length?`<p>${r.total}টি পাওয়া গেছে${r.total>found.length?', প্রথম '+found.length+'টি দেখাচ্ছি':''}</p>`+found.map((i,k)=>`<div class="it"><b>${e(i.label)}</b><br>${e(i.type==='q'?i.text:i.text.slice(0,120))}${i.type==='q'?'':`<br><button onclick="X.go(${k})">খোলো</button>`}</div>`).join(''):'কিছু পাওয়া যায়নি, অন্যভাবে বলো';try{renderAllMath($('xO'));}catch(x){}},
@@ -33198,10 +33200,107 @@ async submit(){const s=$('xR').value.replace(/[০-৯]/g,d=>'০১২৩৪৫
 async book(){const r=await call('askXMine');const c=(a,b)=>a.localeCompare(b,'bn',{numeric:true});const d=(r.data||[]).sort((a,b)=>c(a.name,b.name)||c(a.title,b.title)||c(a.ex,b.ex)||c(a.no,b.no));let last='';
 $('xB').innerHTML=d.map(x=>{const g=(x.name?x.name+' — ':'')+x.title,head=g!==last?`<h3>${e(g)}</h3>`:'';last=g;return head+`<div class="it"><b>${e(x.ex)} এর ${e(x.no)}</b> (${e(x.v)})<br>${e(x.q)}<br><small>${e(x.fb)}</small><br><button onclick="X.img('${e(x.id)}',this)">আমার খাতা দেখাও</button></div>`;}).join('')||'এখনো কিছু জমা নেই';},
 async img(id,b){const r=await call('askXImg',{id});if(r.data)b.outerHTML=`<img style="max-width:100%" src="data:image/jpeg;base64,${r.data}">`;},
-async common(){const f=await file('xE');$('xO').textContent='মেলাচ্ছি...';const r=await call('askXCommon',Object.assign({student:$('xU').value},f));if(!r.items){$('xO').textContent='';return;}
-const L={same:'হুবহু কমন',type:'টাইপ কমন',out:'বাইরে থেকে'},n=r.items.length;const pc=k=>Math.round(r.items.filter(i=>i.kind===k).length*100/n);
-X.rep=`<p>${e(r.note)}</p><h2>কমন রিপোর্ট: ${e(D.students[$('xU').value])}</h2><p>${new Date().toLocaleDateString('bn-BD')}, মোট ${n}টি প্রশ্ন</p><p>${Object.keys(L).map(k=>`<b>${L[k]}: ${pc(k)}%</b>`).join('<br>')}</p><table border="1" cellpadding="6" style="border-collapse:collapse;width:100%"><tr><th>প্রশ্ন</th><th>ধরন</th><th>কোথায় মিলেছে</th></tr>${r.items.map(i=>`<tr><td>${e(i.q)}</td><td>${L[i.kind]||e(i.kind)}</td><td>${e(i.match)}</td></tr>`).join('')}</table>`;
-$('xO').innerHTML=`<button onclick="X.pdf()">PDF বানাও / সেভ করো</button>`+X.rep;},
+async cwireSyl(){const s=$('xSyl');if(!s)return;while(s.options.length>1)s.remove(1);const r=await cq('askXSyList',{student:who().t&&$('xU')?$('xU').value:''},1);(r.data||[]).forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.title+(d.ownerName?' ('+d.ownerName+')':'');s.appendChild(o);});},
+sylStu(){return who().t&&$('xSU')?$('xSU').value:'';},
+async sylInit(){const T=who().t;if(T&&$('xSU')){$('xSU').onchange=()=>{X.sylList();$('xSV').innerHTML='';};}await X.sylList();},
+async sylList(){const r=await cq('askXSyList',{student:X.sylStu()},2),T=who().t;if(!$('xSL'))return;
+$('xSL').innerHTML=(r.data||[]).map(d=>`<div class="it"><b>${e(d.title)}</b> <small>${e(d.date)} · ${d.n}টি অধ্যায}${d.ownerName?' · '+e(d.ownerName):''}</small><br><button onclick="X.sylView('${e(d.id)}')">পথ দেখাও</button>${T?` <button onclick="X.sylCmp('${e(d.id)}')">তুলনা (বাদ/বাকি/ফাঁক)</button>`:''} <button onclick="X.sylDel('${e(d.id)}')">মোছো</button></div>`).join('')||'এখনো কোনো সিলেবাস সেভ করা নেই';},
+async sylAdd(){const title=($('xSt').value.trim()||'সিলেবাস'),text=$('xSx').value.trim(),fs=X.sorted($('xSf').files).slice(0,4);
+if(!text&&!fs.length){alert('সিলেবাস লেখো বা ছবি/PDF দাও');return;}
+if(fs.some(f=>f.type==='application/pdf'&&f.size>10e6)){alert('PDF ১০ MB-এর কম দাও');return;}
+$('xSm').textContent='সিলেবাস পড়ছি…';const files=[];
+try{for(const f of fs)files.push(await X.readOne(f));}catch(x){$('xSm').textContent='ফাইল পড়া যায়নি';return;}
+X.stop=false;const r=await cq('askXSyAdd',{title,text,files,student:X.sylStu()},2);
+if(r.status!=='success'){$('xSm').textContent=r.message||'হয়নি';return;}
+$('xSm').innerHTML='✅ সেভ হয়েছে। পাওয়া অধ্যায়:<br>'+(r.chapters||[]).map(c=>'• '+e(c)).join('<br>');$('xSt').value='';$('xSx').value='';$('xSf').value='';X.sylList();},
+async sylDel(id){if(!confirm('মুছবে?'))return;await cq('askXSyDel',{id,student:X.sylStu()},1);X.sylList();$('xSV').innerHTML='';},
+async sylView(id){$('xSV').textContent='সাজাচ্ছি…';const r=await cq('askXSyView',{id,student:X.sylStu()},2);if(r.status!=='success'){$('xSV').textContent=r.message||'হয়নি';return;}
+const lst=(a,tag)=>a.length?`<details><summary>${tag} ${a.length}টি (${a.filter(x=>x.done).length}টি করা)</summary>${a.map(x=>`<div class="it">${x.done?'✔ ':''}${e(x.snip||x.title)} <small>${e(x.date)}</small></div>`).join('')}</details>`:'';
+$('xSV').innerHTML=`<h3>${e(r.title)}</h3>`+r.tree.map(ch=>`<h4>${e(ch.subject)} › ${e(ch.chapter)}${ch.part?' <small>('+e(ch.part)+')</small>':''}</h4>`+ch.topics.map(T=>`<div class="it"><b>${e(T.topic)}</b>${T.taught?' ✔ ক্লাসে পড়ানো হয়েছে':''}<br>${T.notes.length?T.notes.map(n=>`<button onclick="X.sylNote('${e(n.noteId)}')">📖 ${e(n.title||'নোট')}</button>`).join(' ')+'<br>':'<small>⚠️ ক্লাস স্লাইড/নোট নেই</small><br>'}${T.mcqN?lst(T.mcq,'MCQ')+(T.mcqN>T.mcq.length?`<small>(প্রথম ${T.mcq.length}টি দেখানো)</small>`:''):'<small>MCQ নেই</small>'}${lst(T.cq,'CQ')}<small>${T.hw?' HW '+T.hw+' ':''}${T.sb?' জ্ঞান/অনুধাবন '+T.sb+' ':''}${T.exam?' পরীক্ষার প্রশ্ন '+T.exam:''}</small></div>`).join('')).join('');try{renderAllMath($('xSV'));}catch(x){}},
+async sylNote(id){const n=(await getAllNotes()).find(n=>String(n.id)===id);if(!n){alert('নোটটা পাওয়া যায়নি');return;}X.close();window.__notesListCtx={subject:n.subject,items:[n]};await viewNoteSlide(0);},
+async sylCmp(id){const st=X.sylStu();if(!st){alert('আগে ছাত্র বেছে নাও');return;}$('xSV').textContent='তুলনা করছি…';const r=await cq('askXSyCmp',{id,student:st},2);if(r.status!=='success'){$('xSV').textContent=r.message||'হয়নি';return;}
+const ul=(a)=>a.length?'<ul>'+a.map(x=>`<li>${e(x)}</li>`).join('')+'</ul>':'<p>নেই</p>';
+$('xSV').innerHTML=`<h3>${e(r.title)} — তুলনা</h3>${r.hasCov?'':'<p><small>এই ছাত্রের "পড়ানো টপিক" এখনো টিক দেওয়া নেই, তাই বাকি/বাদের তালিকা ঠিক আসবে না।</small></p>'}<h4>❌ পড়ানো হয়েছে কিন্তু সিলেবাসে নেই (বাদ)</h4>${ul(r.extra)}<h4>⚠️ অধ্যায় সিলেবাসে আছে, কিন্তু এই টপিক আংশিক সিলেবাসের বাইরে</h4>${ul(r.partialOut)}<h4>⏳ সিলেবাসে আছে, এখনো পড়ানো হয়নি</h4>${ul(r.pending)}<h4>📭 কনটেন্টের ফাঁক (নোট/MCQ নেই)</h4>${ul(r.gaps.map(g=>g.name+' — '+[g.noNote?'নোট নেই':'',g.noMcq?'MCQ নেই':''].filter(Boolean).join(', ')))}`;},
+stop:false,S:null,
+sorted(fl){return Array.from(fl||[]).sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));},
+cwire(){const el=$('xE');if(!el)return;X.cwireSyl();if($('xU'))$('xU').onchange=()=>X.cwireSyl();el.onchange=()=>{const fs=X.sorted(el.files);$('xEl').innerHTML=fs.length?`<small>${fs.length}টি ফাইল, এই ক্রমে পড়া হবে:</small><ol>${fs.map(f=>`<li>${e(f.name)}</li>`).join('')}</ol>`:'';};},
+prog(t){if($('xP'))$('xP').textContent=t;},
+stopC(){X.stop=true;X.prog('থামানো হচ্ছে…');},
+readOne(f){return new Promise((ok,no)=>{const r=new FileReader();r.onerror=()=>no();r.onload=()=>{if(!/^image/.test(f.type))return ok({mime:'application/pdf',data:r.result.split(',')[1]});const m=new Image();m.onerror=()=>no();m.onload=()=>{const k=Math.min(1,1800/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=Math.round(m.width*k);c.height=Math.round(m.height*k);c.getContext('2d').drawImage(m,0,0,c.width,c.height);ok({mime:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]});};m.src=r.result;};r.readAsDataURL(f);});},
+async extract(fs){
+const out=[];let lastStem='';
+const tail=()=>{const l=out[out.length-1];return l?('['+l.n+'] '+l.t).slice(-500):'';};
+const add=qs=>{(qs||[]).forEach(q=>{const parts=(q.parts&&q.parts.length)?q.parts.map(p=>({n:`${q.n}(${p.l})`,t:((q.stem||lastStem)?(q.stem||lastStem)+' — ':'')+p.t})):[{n:String(q.n||''),t:String(q.text||'')}];
+if(q.stem)lastStem=q.stem;
+if(q.cont&&out.length&&!(q.parts&&q.parts.length)){out[out.length-1].t+=' '+parts[0].t;return;}
+parts.forEach(p=>{if(p.t.trim())out.push(p);});});};
+let group=[],pg=0;
+const flush=async()=>{if(!group.length)return true;X.prog(`প্রশ্নপত্র পড়ছি… পাতা ${pg}/${fs.length}`);const r=await cq('askXCmExtract',{files:group,prev:tail()});group=[];if(r.status!=='success')return false;add(r.qs);return true;};
+for(const f of fs){
+if(X.stop)return null;
+let d;try{d=await X.readOne(f);}catch(x){alert(f.name+' পড়া যায়নি');return null;}
+if(d.mime==='application/pdf'){
+if(!(await flush()))return null;
+let from=1,total=0;
+while(!X.stop){X.prog(`PDF পড়ছি… পাতা ${from}${total?'/'+total:''}`);const r=await cq('askXCmExtract',{files:[d],from,to:from+1,prev:tail()});if(r.status!=='success')return null;add(r.qs);total=r.total||total;from+=2;if(total?from>total:!(r.qs||[]).length)break;if(from>80)break;}
+pg++;
+}else{group.push(d);pg++;if(group.length===2&&!(await flush()))return null;}
+}
+if(!(await flush()))return null;
+return out;
+},
+merge(m){const R=X.S.res;m.forEach(x=>{const i=Number(x.i);if(!i)return;const o=R[i]=R[i]||{same:[],type:[],why:''};const b=x.k==='same'?o.same:o.type;(x.src||[]).forEach(s=>{if(!b.some(y=>y.l===s.l))b.push(s);});if(x.k==='same'&&!o.why)o.why=x.why||'';if(x.k!=='same'&&!o.twhy)o.twhy=x.why||'';});},
+async runChunks(list){const S=X.S;let k=0,done=0;S.failed=[];
+const worker=async()=>{while(k<list.length&&!X.stop){const c=list[k++];const r=await cq('askXCmRun',{student:S.stu,fid:S.plan.fid,c,qs:S.qs});if(r.status!=='success')S.failed.push(c);else X.merge(r.m||[]);done++;X.prog(`ম্যাটেরিয়াল মেলাচ্ছি… ${done}/${list.length} অংশ (${S.out.length}টি প্রশ্ন)`);}};
+await Promise.all([worker(),worker()]);},
+kindOf(i){const o=X.S.res[i+1];return o&&o.same.length?'same':(o&&o.type.length?'type':'out');},
+report(){
+const S=X.S,n=S.out.length,L={same:'হুবহু কমন',type:'টাইপ কমন',out:'বাইরে থেকে'},cnt={same:0,type:0,out:0};
+const KN={bank:'প্রশ্ন ব্যাংক/রিভিশন',note:'ক্লাস নোট',hw:'HW',exam:'পরীক্ষা',practice:'প্র্যাকটিস',mynote:'মাই নোট',sb:'জ্ঞান/অনুধাবন',saved:'সেভ করা প্রশ্ন',college:'স্কুল/কলেজ আপলোড',file:'আপলোড ফাইল'};
+S.out.forEach((q,i)=>cnt[X.kindOf(i)]++);
+const pc=k=>Math.round(cnt[k]*100/n),src={};
+S.out.forEach((q,i)=>{const o=S.res[i+1];if(!o)return;const ks={};o.same.concat(o.type).forEach(s=>ks[s.k]=1);Object.keys(ks).forEach(k=>src[k]=(src[k]||0)+1);});
+const nm=who().t?(D.students[S.stu]||''):((who().s&&who().s.name)||'');
+const rows=S.out.map((q,i)=>{const o=S.res[i+1]||{same:[],type:[]},k=X.kindOf(i);
+const lb=(a,t)=>a.slice(0,4).map(s=>`<div>${t} ${e(s.l)}${s.w?' <small>('+e(s.w)+')</small>':''}</div>`).join('');
+const tgs=(S.tg&&S.tg[i+1]||[]).join(', '),ins=S.ins&&S.ins[i+1];const meta=(tgs?`<br><small>অধ্যায়: ${e(tgs)}</small>`:'')+(ins===true?' <small>✅ সিলেবাসের ভেতরে</small>':(ins===false?' <small>⛔ সিলেবাসের বাইরে</small>':''));
+let w=lb(o.same,'✔')+lb(o.type,'≈');if(k==='out'&&S.topic&&S.topic[i+1])w='<div>ম্যাটেরিয়ালে নেই, তবে পড়ানো টপিক: '+e(S.topic[i+1])+'</div>';
+const why=(o.why||o.twhy)?`<br><small>${e(o.why||o.twhy)}</small>`:'';
+return `<tr><td>${e(q.n)}</td><td style="white-space:pre-wrap">${e(q.t)}${meta}</td><td>${L[k]}</td><td>${w}${why}</td></tr>`;}).join('');
+X.rep=`${S.notes?`<p>${e(S.notes)}</p>`:''}<h2>কমন রিপোর্ট${nm?': '+e(nm):''}</h2><p>${new Date().toLocaleDateString('bn-BD')}, মোট ${n}টি প্রশ্ন</p><p>${Object.keys(L).map(k=>`<b>${L[k]}: ${pc(k)}% (${cnt[k]}টি)</b>`).join('<br>')}</p>${Object.keys(src).length?`<p>কোথায় কোথায় মিলেছে (কত প্রশ্ন): ${Object.keys(src).map(k=>e(KN[k]||k)+' '+src[k]).join(' · ')}</p>`:''}<table border="1" cellpadding="6" style="border-collapse:collapse;width:100%"><tr><th>নং</th><th>প্রশ্ন</th><th>ধরন</th><th>কোথায় মিলেছে</th></tr>${rows}</table>`;
+$('xRes').innerHTML=`<button onclick="X.pdf()">PDF বানাও / সেভ করো</button>${S.failed.length?` <button onclick="X.retry()">⚠️ ${S.failed.length}টি অংশ পড়া যায়নি — আবার চেষ্টা</button>`:''}`+X.rep;try{renderAllMath($('xRes'));}catch(x){}
+},
+async retry(){const S=X.S;if(!S)return;X.stop=false;const l=S.failed.slice();$('xRes').innerHTML='';await X.runChunks(l);X.prog(S.failed.length?'কিছু অংশ এখনো পড়া যায়নি':'শেষ');X.report();},
+async common(){
+const el=$('xE'),fs=X.sorted(el&&el.files);if(!fs.length){alert('প্রশ্নের ছবি/PDF দাও');return;}
+if(fs.some(f=>!/^image\/|^application\/pdf$/.test(f.type))){alert('শুধু ছবি বা PDF দাও');return;}
+if(fs.some(f=>f.type==='application/pdf'&&f.size>10e6)){alert('PDF ১০ MB-এর কম দাও, নইলে পাতার ছবি দাও');return;}
+const T=who().t,stu=T?$('xU').value:'';if(T&&!stu){alert('ছাত্র বেছে নাও');return;}
+X.stop=false;$('xO').innerHTML='<p id="xP"></p><div id="xRes"></div>';
+try{
+const out=await X.extract(fs);
+if(!out||!out.length){X.prog(X.stop?'থামানো হয়েছে':'প্রশ্ন পড়া যায়নি — ছবি পরিষ্কার করে আবার চেষ্টা করো');return;}
+X.prog('ছাত্রের সব ম্যাটেরিয়াল সাজাচ্ছি…');
+const plan=await cq('askXCmPlan',{student:stu});
+if(plan.status!=='success'){X.prog(plan.message||'ম্যাটেরিয়াল সাজানো যায়নি');return;}
+const qs=out.map((q,i)=>({i:i+1,q:('['+q.n+'] '+q.t).slice(0,2500)}));
+X.prog('প্রশ্নগুলো কোন অধ্যায়ের তা দেখছি…');
+const tg=await cq('askXCmTag',{student:stu,fid:plan.fid,qs,full:$('xFull')&&$('xFull').checked?'1':'',syl:$('xSyl')?$('xSyl').value:''});
+if(tg.status!=='success'){X.prog(tg.message||'মেলানোর কাজ সাজানো যায়নি');return;}
+X.S={stu,out,qs,plan,res:{},failed:[],topic:{},tg:tg.tg||{},ins:tg.ins||null,notes:(plan.skipped?plan.skipped+'টি বড় ফাইল বাদ পড়েছে। ':'')+(tg.unsure?tg.unsure+'টি প্রশ্নের অধ্যায় বোঝা যায়নি, সেগুলো সব ট্যাগ-করা আইটেমের সাথে মেলানো হয়েছে।':'')};
+const list=[];for(let c=0;c<tg.jobs;c++)list.push(c);
+$('xRes').innerHTML=`<details><summary>${out.length}টি প্রশ্ন পাওয়া গেছে (ম্যাটেরিয়াল: ${plan.total}টি আইটেম, ট্যাগ-করা ${plan.tagged}টি; ${tg.jobs}টি মেলানোর কাজ)</summary>${out.map(q=>`<div class="it"><b>${e(q.n)}</b> <span style="white-space:pre-wrap">${e(q.t)}</span></div>`).join('')}</details>`;try{renderAllMath($('xRes'));}catch(x){}
+await X.runChunks(list);
+if(X.stop){X.prog('থামানো হয়েছে — এ পর্যন্ত যা মিলেছে তা নিচে');}
+else{
+const outs=out.map((q,i)=>({i:i+1,q:q.t.slice(0,600)})).filter(x=>X.kindOf(x.i-1)==='out');
+if(outs.length){X.prog('পড়ানো টপিকের সাথে দেখছি…');const r=await cq('askXCmTopic',{student:stu,qs:outs},2);(r.t||[]).forEach(x=>{if(x.topic)X.S.topic[x.i]=x.topic;});}
+X.prog('শেষ');
+}
+X.report();
+cq('askXCmClean',{student:stu,fid:plan.fid},1);
+}catch(x){X.prog('সমস্যা হয়েছে, আবার চেষ্টা করো');}
+},
 pdf(){const w=window.open('','_blank');if(!w){alert('পপ-আপ চালু করো');return;}w.document.write('<meta charset="utf-8"><title>কমন রিপোর্ট</title>'+X.rep);w.document.close();setTimeout(()=>w.print(),500);}
 };
 })();
