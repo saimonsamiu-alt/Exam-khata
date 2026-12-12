@@ -33237,14 +33237,20 @@ if(q.stem)lastStem=q.stem;
 if(q.cont&&out.length&&!(q.parts&&q.parts.length)){out[out.length-1].t+=' '+parts[0].t;return;}
 parts.forEach(p=>{if(p.t.trim())out.push(p);});});};
 let group=[],pg=0;
-const flush=async()=>{if(!group.length)return true;X.prog(`প্রশ্নপত্র পড়ছি… পাতা ${pg}/${fs.length}`);const r=await cq('askXCmExtract',{files:group,prev:tail()});group=[];if(r.status!=='success')return false;add(r.qs);return true;};
+const flush=async()=>{if(!group.length)return true;X.prog(`প্রশ্নপত্র পড়ছি… পাতা ${pg}/${fs.length}`);const g=group;group=[];let r=await cq('askXCmExtract',{files:g,prev:tail()});
+if(r.status==='success'){add(r.qs);return true;}
+if(g.length>1){for(const one of g){const r1=await cq('askXCmExtract',{files:[one],prev:tail()});if(r1.status!=='success'){X.err=r1.message||'';return false;}add(r1.qs);}return true;}
+X.err=r.message||'';return false;};
 for(const f of fs){
 if(X.stop)return null;
 let d;try{d=await X.readOne(f);}catch(x){alert(f.name+' পড়া যায়নি');return null;}
 if(d.mime==='application/pdf'){
 if(!(await flush()))return null;
 let from=1,total=0;
-while(!X.stop){X.prog(`PDF পড়ছি… পাতা ${from}${total?'/'+total:''}`);const r=await cq('askXCmExtract',{files:[d],from,to:from+1,prev:tail()});if(r.status!=='success')return null;add(r.qs);total=r.total||total;from+=2;if(total?from>total:!(r.qs||[]).length)break;if(from>80)break;}
+while(!X.stop){X.prog(`PDF পড়ছি… পাতা ${from}${total?'/'+total:''}`);let r=await cq('askXCmExtract',{files:[d],from,to:from+1,prev:tail()}),step=2;
+if(r.status!=='success'){r=await cq('askXCmExtract',{files:[d],from,to:from,prev:tail()});step=1;}
+if(r.status!=='success'){X.err=r.message||'';return null;}
+add(r.qs);total=r.total||total;from+=step;if(total?from>total:!(r.qs||[]).length)break;if(from>80)break;}
 pg++;
 }else{group.push(d);pg++;if(group.length===2&&!(await flush()))return null;}
 }
@@ -33278,10 +33284,10 @@ const el=$('xE'),fs=X.sorted(el&&el.files);if(!fs.length){alert('প্রশ্
 if(fs.some(f=>!/^image\/|^application\/pdf$/.test(f.type))){alert('শুধু ছবি বা PDF দাও');return;}
 if(fs.some(f=>f.type==='application/pdf'&&f.size>10e6)){alert('PDF ১০ MB-এর কম দাও, নইলে পাতার ছবি দাও');return;}
 const T=who().t,stu=T?$('xU').value:'';if(T&&!stu){alert('ছাত্র বেছে নাও');return;}
-X.stop=false;$('xO').innerHTML='<p id="xP"></p><div id="xRes"></div>';
+X.stop=false;X.err='';$('xO').innerHTML='<p id="xP"></p><div id="xRes"></div>';
 try{
 const out=await X.extract(fs);
-if(!out||!out.length){X.prog(X.stop?'থামানো হয়েছে':'প্রশ্ন পড়া যায়নি — ছবি পরিষ্কার করে আবার চেষ্টা করো');return;}
+if(!out||!out.length){X.prog(X.stop?'থামানো হয়েছে':'প্রশ্ন পড়া যায়নি'+(X.err?' ('+X.err+')':'')+' — আবার চেষ্টা করো, না হলে পাতার ছবি দাও');return;}
 X.prog('ছাত্রের সব ম্যাটেরিয়াল সাজাচ্ছি…');
 const plan=await cq('askXCmPlan',{student:stu});
 if(plan.status!=='success'){X.prog(plan.message||'ম্যাটেরিয়াল সাজানো যায়নি');return;}
