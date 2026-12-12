@@ -33182,7 +33182,7 @@ const who=()=>({t:!!getLoggedTeacher(),s:getLoggedStudent()});
 async function call(a,p){const w=who();try{const r=await postToScriptRaw(a,Object.assign({slug:w.s?w.s.slug:''},p));if(r.status!=='success')alert(r.message||'হয়নি');return r;}catch(x){alert('নেট দেখো, আবার চেষ্টা করো');return {};}}
 function file(id){return new Promise((ok,no)=>{const f=$(id).files[0];if(!f){alert('ফাইল দাও');return no();}const r=new FileReader();r.onload=()=>{if(!/^image/.test(f.type))return ok({mime:f.type,data:r.result.split(',')[1]});const m=new Image();m.onload=()=>{const k=Math.min(1,1600/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=m.width*k;c.height=m.height*k;c.getContext('2d').drawImage(m,0,0,c.width,c.height);ok({mime:'image/jpeg',data:c.toDataURL('image/jpeg',.8).split(',')[1]});};m.src=r.result;};r.readAsDataURL(f);});}
 const opts=()=>D.sets.map(s=>`<option value="${e(s.id)}">${e(s.title)}${who().t&&s.owner!=='ALL'?' ('+e(D.students[s.owner]||s.owner)+')':''}</option>`).join('');
-async function cq(a,p,tries){tries=tries||3;let last={};for(let k=0;k<tries;k++){if(X.stop)return {status:'error',message:'থামানো হয়েছে'};try{const w=who();const r=await postToScriptRaw(a,Object.assign({slug:w.s?w.s.slug:''},p));if(r&&r.status==='success')return r;last=r||{};}catch(x){last={status:'error',message:'নেট সমস্যা'};}await new Promise(o=>setTimeout(o,1500*(k+1)));}return last;}
+async function cq(a,p,tries){tries=tries||3;let last={};for(let k=0;k<tries;k++){if(X.stop)return {status:'error',message:'থামানো হয়েছে'};try{const w=who();const r=await postToScriptRaw(a,Object.assign({slug:w.s?w.s.slug:'',student:X.curStu||''},p));if(r&&r.status==='success')return r;last=r||{};}catch(x){last={status:'error',message:'নেট সমস্যা'};}await new Promise(o=>setTimeout(o,1500*(k+1)));}return last;}
 const X=window.X={
 async open(tab){const w=who();if(!w.t&&!w.s){alert('আগে লগইন করো');return;}$('xBox').style.display='block';$('xBox').innerHTML='লোড হচ্ছে...';const r=await call('askXInit');if(r.sets)D=r;X.tab(tab||'home');},
 close(){$('xBox').style.display='none';},
@@ -33223,6 +33223,8 @@ async sylNote(id){const n=(await getAllNotes()).find(n=>String(n.id)===id);if(!n
 async sylCmp(id){const st=X.sylStu();if(!st){alert('আগে ছাত্র বেছে নাও');return;}$('xSV').textContent='তুলনা করছি…';const r=await cq('askXSyCmp',{id,student:st},2);if(r.status!=='success'){$('xSV').textContent=r.message||'হয়নি';return;}
 const ul=(a)=>a.length?'<ul>'+a.map(x=>`<li>${e(x)}</li>`).join('')+'</ul>':'<p>নেই</p>';
 $('xSV').innerHTML=`<h3>${e(r.title)} — তুলনা</h3>${r.hasCov?'':'<p><small>এই ছাত্রের "পড়ানো টপিক" এখনো টিক দেওয়া নেই, তাই বাকি/বাদের তালিকা ঠিক আসবে না।</small></p>'}<h4>❌ পড়ানো হয়েছে কিন্তু সিলেবাসে নেই (বাদ)</h4>${ul(r.extra)}<h4>⚠️ অধ্যায় সিলেবাসে আছে, কিন্তু এই টপিক আংশিক সিলেবাসের বাইরে</h4>${ul(r.partialOut)}<h4>⏳ সিলেবাসে আছে, এখনো পড়ানো হয়নি</h4>${ul(r.pending)}<h4>📭 কনটেন্টের ফাঁক (নোট/MCQ নেই)</h4>${ul(r.gaps.map(g=>g.name+' — '+[g.noNote?'নোট নেই':'',g.noMcq?'MCQ নেই':''].filter(Boolean).join(', ')))}`;},
+async pdfDoc(f){if(!window.pdfjsLib){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s);});window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';}return window.pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;},
+async pdfPage(doc,i){const pg=await doc.getPage(i),v0=pg.getViewport({scale:1}),k=1800/Math.max(v0.width,v0.height),v=pg.getViewport({scale:k}),c=document.createElement('canvas');c.width=Math.round(v.width);c.height=Math.round(v.height);await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;return {mime:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]};},
 stop:false,S:null,
 sorted(fl){return Array.from(fl||[]).sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));},
 cwire(){const el=$('xE');if(!el)return;X.cwireSyl();if($('xU'))$('xU').onchange=()=>X.cwireSyl();el.onchange=()=>{const fs=X.sorted(el.files);$('xEl').innerHTML=fs.length?`<small>${fs.length}টি ফাইল, এই ক্রমে পড়া হবে:</small><ol>${fs.map(f=>`<li>${e(f.name)}</li>`).join('')}</ol>`:'';};},
@@ -33243,6 +33245,15 @@ if(g.length>1){for(const one of g){const r1=await cq('askXCmExtract',{files:[one
 X.err=r.message||'';return false;};
 for(const f of fs){
 if(X.stop)return null;
+if(f.type==='application/pdf'){
+let doc=null;try{X.prog('PDF খুলছি…');doc=await X.pdfDoc(f);}catch(x){doc=null;}
+if(doc){
+if(!(await flush()))return null;
+const np=Math.min(doc.numPages,20);
+for(let i=1;i<=np;i++){if(X.stop)return null;X.prog(`PDF-এর পাতা ${i}/${np} ছবি করছি…`);try{group.push(await X.pdfPage(doc,i));}catch(x){X.err='PDF-এর পাতা ছবি করা যায়নি';return null;}pg++;if(group.length===2&&!(await flush()))return null;}
+continue;
+}
+}
 let d;try{d=await X.readOne(f);}catch(x){alert(f.name+' পড়া যায়নি');return null;}
 if(d.mime==='application/pdf'){
 if(!(await flush()))return null;
@@ -33284,7 +33295,7 @@ const el=$('xE'),fs=X.sorted(el&&el.files);if(!fs.length){alert('প্রশ্
 if(fs.some(f=>!/^image\/|^application\/pdf$/.test(f.type))){alert('শুধু ছবি বা PDF দাও');return;}
 if(fs.some(f=>f.type==='application/pdf'&&f.size>10e6)){alert('PDF ১০ MB-এর কম দাও, নইলে পাতার ছবি দাও');return;}
 const T=who().t,stu=T?$('xU').value:'';if(T&&!stu){alert('ছাত্র বেছে নাও');return;}
-X.stop=false;X.err='';$('xO').innerHTML='<p id="xP"></p><div id="xRes"></div>';
+X.stop=false;X.err='';X.curStu=stu;$('xO').innerHTML='<p id="xP"></p><div id="xRes"></div>';
 try{
 const out=await X.extract(fs);
 if(!out||!out.length){X.prog(X.stop?'থামানো হয়েছে':'প্রশ্ন পড়া যায়নি'+(X.err?' ('+X.err+')':'')+' — আবার চেষ্টা করো, না হলে পাতার ছবি দাও');return;}
