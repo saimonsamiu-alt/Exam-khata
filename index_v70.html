@@ -4276,6 +4276,14 @@ window.submitSavedExamNow = function(){
 };
 let timerInterval = null;
 function go(screen, data={}){
+  // [v67] মাঝপথে বের হয়ে একই পরীক্ষা আবার খুললে আগের উত্তর ও সময় থেকেই চলবে
+  if(screen === 'studentExam' && data.exam && data.exam.code !== '__MISTAKES__' && data.answers && data.answers.every(a => a === null)){
+    const old = loadExamProgress();
+    if(old && old.slug === data.slug && old.exam.code === data.exam.code){
+      if(old.finished){ screen = 'examResume'; data = { saved: old }; }
+      else { const { remaining, finished, ...keep } = old; data = keep; toast('আগের জায়গা থেকে পরীক্ষা চলছে'); }
+    }
+  }
   if(timerInterval){ clearInterval(timerInterval); timerInterval = null; }
   if(typeof closeLibraryPanel==='function') closeLibraryPanel();
   // ড্যাশবোর্ডে ঢোকার সময় সবসময় নতুন ডাটা আনো (নাহলে পরীক্ষা দিয়ে কুপন পেলেও পুরনো ব্যালেন্স দেখাত)
@@ -4639,7 +4647,6 @@ async function renderTeacherDashboard(){
   app.innerHTML = `
     ${header('শিক্ষক প্যানেল · ' + escapeHtml(teacherName))}
     <div id="trkAlertBox"></div>
-    <div class="card" style="margin-bottom:14px;"><div style="font-weight:700;margin-bottom:8px;">🧰 টুলস</div><div class="row" style="flex-wrap:wrap;gap:8px;"><button class="btn btn-outline" onclick="X.open('find')">🔎 খোঁজো</button><button class="btn btn-outline" onclick="X.open('pr')">📒 অনুশীলনী</button><button class="btn btn-outline" onclick="X.open('bk')">📚 প্র্যাকটিস বুক</button><button class="btn btn-outline" onclick="X.open('com')">🧮 কমন চেক</button><button class="btn btn-outline" onclick="X.open('syl')">🗺️ সিলেবাস</button></div></div>
     ${rvPending.length ? `
     <div onclick="go('reviewInbox')" style="cursor:pointer; background:linear-gradient(135deg,#FDEEEE,#FAD4D0); border:1.5px solid #E58B82; border-radius:12px; padding:14px 16px; margin-bottom:16px; display:flex; align-items:center; gap:12px;">
       <div style="font-size:28px;">🚩</div>
@@ -8525,7 +8532,7 @@ async function renderStudentDashboard(){
 
       <!-- মূল বাটন: ৩টা হাব + ক্যালেন্ডার -->
       <div class="widget" style="padding:12px;"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-        ${[['📚','স্টাডি','রিভিশন · HW · প্র্যাকটিস · মাস্টারি',"go('studyHub')",'hubStudyBadge'],['📝','পরীক্ষা','কোড · Practice · লিখিত · Past',"go('examHub')",''],['🎁','রিওয়ার্ড','Vorkuta শেয়ার · ক্যাশআউট · শপ',"go('rewardHub')",''],['📅','ক্যালেন্ডার','ক্লাস · HW · রিভিশন',"go('myCal')",''],['📒','ভুল খাতা','দুর্বল টপিক · ভুলগুলো আবার',"go('mistakeBook')",''],['🧰','টুলস','খোঁজো · অনুশীলনী · প্র্যাকটিস বুক · কমন চেক',"X.open()",'']].map(t => `<button class="btn btn-outline" style="padding:16px 10px;text-align:center;border-radius:14px;" onclick="${t[3]}"><div style="font-size:30px;">${t[0]}</div><b>${t[1]}</b>${t[4] ? `<div id="${t[4]}"></div>` : ''}<div class="hint" style="font-size:11px;margin-top:2px;">${t[2]}</div></button>`).join('')}
+        ${[['📚','স্টাডি','রিভিশন · HW · প্র্যাকটিস · মাস্টারি',"go('studyHub')",'hubStudyBadge'],['📝','পরীক্ষা','কোড · Practice · লিখিত · Past',"go('examHub')",''],['🎁','রিওয়ার্ড','Vorkuta শেয়ার · ক্যাশআউট · শপ',"go('rewardHub')",''],['📅','ক্যালেন্ডার','ক্লাস · HW · রিভিশন',"go('myCal')",''],['📒','ভুল খাতা','দুর্বল টপিক · ভুলগুলো আবার',"go('mistakeBook')",'']].map(t => `<button class="btn btn-outline" style="padding:16px 10px;text-align:center;border-radius:14px;" onclick="${t[3]}"><div style="font-size:30px;">${t[0]}</div><b>${t[1]}</b>${t[4] ? `<div id="${t[4]}"></div>` : ''}<div class="hint" style="font-size:11px;margin-top:2px;">${t[2]}</div></button>`).join('')}
       </div>
         <div class="row" style="margin-top:10px;">
           <button class="btn btn-gold btn-block" onclick="go('communityLounge')">💬 স্টাডি আড্ডা · চ্যাট</button>
@@ -12538,11 +12545,19 @@ window.doSmartSearch = async function(){
     toast('সেভ হয়েছে ✅ — সাপ্তাহিক রিভিশনের দিন: ' + WK_DAYS[d]); revRender();
   };
   window.revWkChange = function(){ if(R()){ R().wkEdit = true; revRender(); } };
+  // [v67] ছাত্রের শেষবার বাছা বিষয় (চেকবক্স/সেভ করা পছন্দ) মেনে চলে
+  function revSubsNow(){
+    const base = (R() && R().allowed && R().allowed.length) ? R().allowed.slice() : Object.keys(NOTES_SUBJECTS);
+    let pick = base.filter(k => (document.getElementById('revS_' + k) || {}).checked);
+    if(!pick.length){ try{ const p = JSON.parse(localStorage.getItem('rev_prefs_v1') || '{}'); pick = base.filter(k => (p.subs || []).includes(k)); }catch(e){} }
+    return pick.length ? pick : base;
+  }
+
   window.revWkStart = async function(){
     const stud = getLoggedStudent(); if(!stud){ go('studentAuth'); return; }
     const left = Math.max(0, wkSecNow() - doneSec());
     if(left < 30){ toast('আজকের ' + wkMinBn() + ' মিনিট পূর্ণ ✅'); revRender(); return; }
-    const subs = (R() && R().allowed && R().allowed.length) ? R().allowed.slice() : Object.keys(NOTES_SUBJECTS);
+    const subs = revSubsNow();
     const mcqSec = Math.min(Math.round(left * 0.2), Math.max(0, left - CQ_MIN_SEC));
     window.__rev = { phase:'loading', weekly:true, allowed:subs, wkLoaded:true, slug:stud.slug, segs:[{ subs, sec:left, mcqSec }], si:0, tog:0, used:{}, stats:{ m:0, mc:0, cq:[] } };
     revRender();
@@ -12557,7 +12572,7 @@ window.doSmartSearch = async function(){
     const d = wkDebt(); if(!d || d.leftNow < 60){ toast('সাপ্তাহিক বাকি নেই 🎉'); revRender(); return; }
     const left = Math.max(0, (mode === 'one' ? d.todayTotalSec : d.todayGoalSec) - doneSec());
     if(left < 30){ toast('আজকের লক্ষ্য পূর্ণ ✅'); revRender(); return; }
-    const subs = (R() && R().allowed && R().allowed.length) ? R().allowed.slice() : Object.keys(NOTES_SUBJECTS);
+    const subs = revSubsNow();
     const mcqSec = Math.min(Math.round(left * 0.2), Math.max(0, left - CQ_MIN_SEC));
     window.__rev = { phase:'loading', weekly:true, catchup:true, allowed:subs, wkLoaded:true, slug:stud.slug, segs:[{ subs, sec:left, mcqSec }], si:0, tog:0, used:{}, stats:{ m:0, mc:0, cq:[] } };
     revRender();
@@ -33171,9 +33186,9 @@ window.PagePicker = PagePicker;
   } }; render.__guard = true;
 }catch(e){} })();
 </script>
-<style>#xFab{display:none!important;position:fixed;right:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:9990;border:0;border-radius:28px;padding:12px 16px;background:#14532d;color:#fff;font:inherit}
-#xBox{position:fixed;inset:0;z-index:9991;background:#fff;color:#17201a;overflow:auto;padding:14px;display:none}#xBox input,#xBox select,#xBox button{font:inherit;padding:9px;margin:4px 0;max-width:100%;color:#17201a;background:#fff;border:1px solid #9aa89f;border-radius:8px}#xBox .xGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}#xBox .xGrid button{padding:16px 8px;font-size:1.05em;text-align:center;line-height:1.5}#xBox .it{border-bottom:1px solid #ddd;padding:8px 0}</style>
-<button id="xFab" onclick="X.open()">🧰 টুলস</button><div id="xBox"></div>
+<style>#xFab{position:fixed;right:14px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:9990;border:0;border-radius:28px;padding:12px 16px;background:#14532d;color:#fff;font:inherit}
+#xBox{position:fixed;inset:0;z-index:9991;background:#fff;color:#17201a;overflow:auto;padding:14px;display:none}#xBox input,#xBox select,#xBox button{font:inherit;padding:9px;margin:4px 0;max-width:100%;color:#17201a;background:#fff;border:1px solid #9aa89f;border-radius:8px}#xBox .it{border-bottom:1px solid #ddd;padding:8px 0}</style>
+<button id="xFab" onclick="X.open()">🎙️ খোঁজ / HW খাতা</button><div id="xBox"></div>
 <script>
 (function(){
 const $=i=>document.getElementById(i),e=s=>escapeHtml(String(s||''));
@@ -33182,19 +33197,14 @@ const who=()=>({t:!!getLoggedTeacher(),s:getLoggedStudent()});
 async function call(a,p){const w=who();try{const r=await postToScriptRaw(a,Object.assign({slug:w.s?w.s.slug:''},p));if(r.status!=='success')alert(r.message||'হয়নি');return r;}catch(x){alert('নেট দেখো, আবার চেষ্টা করো');return {};}}
 function file(id){return new Promise((ok,no)=>{const f=$(id).files[0];if(!f){alert('ফাইল দাও');return no();}const r=new FileReader();r.onload=()=>{if(!/^image/.test(f.type))return ok({mime:f.type,data:r.result.split(',')[1]});const m=new Image();m.onload=()=>{const k=Math.min(1,1600/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=m.width*k;c.height=m.height*k;c.getContext('2d').drawImage(m,0,0,c.width,c.height);ok({mime:'image/jpeg',data:c.toDataURL('image/jpeg',.8).split(',')[1]});};m.src=r.result;};r.readAsDataURL(f);});}
 const opts=()=>D.sets.map(s=>`<option value="${e(s.id)}">${e(s.title)}${who().t&&s.owner!=='ALL'?' ('+e(D.students[s.owner]||s.owner)+')':''}</option>`).join('');
-async function cq(a,p,tries){tries=tries||3;let last={};for(let k=0;k<tries;k++){if(X.stop)return {status:'error',message:'থামানো হয়েছে'};try{const w=who();const r=await postToScriptRaw(a,Object.assign({slug:w.s?w.s.slug:'',student:X.curStu||''},p));if(r&&r.status==='success')return r;last=r||{};}catch(x){last={status:'error',message:'নেট সমস্যা'};}await new Promise(o=>setTimeout(o,1500*(k+1)));}return last;}
 const X=window.X={
-async open(tab){const w=who();if(!w.t&&!w.s){alert('আগে লগইন করো');return;}$('xBox').style.display='block';$('xBox').innerHTML='লোড হচ্ছে...';const r=await call('askXInit');if(r.sets)D=r;X.tab(tab||'home');},
+async open(){const w=who();if(!w.t&&!w.s){alert('আগে লগইন করো');return;}$('xBox').style.display='block';$('xBox').innerHTML='লোড হচ্ছে...';const r=await call('askXInit');if(r.sets)D=r;X.tab('find');},
 close(){$('xBox').style.display='none';},
-tab(n){const t=who().t;let h=`<button onclick="X.close()">✕ বন্ধ</button>${n==='home'?'':` <button onclick="X.tab('home')">🏠 মেনু</button>`}<hr>`;
-if(n==='home')h+=`<h3>🧰 টুলস</h3><div class="xGrid"><button onclick="X.tab('find')">🔎<br>খোঁজো<br><small>স্লাইড / ম্যাথ খুঁজে বের করো</small></button><button onclick="X.tab('pr')">📒<br>অনুশীলনী<br><small>Practice — প্রশ্ন আলাদা আলাদা, উত্তর জমা</small></button><button onclick="X.tab('bk')">📚<br>প্র্যাকটিস বুক<br><small>প্রশ্ন + উত্তর অধ্যায় অনুযায়ী</small></button><button onclick="X.tab('com')">🧮<br>কমন চেক<br><small>পরীক্ষার প্রশ্ন সব ম্যাটেরিয়ালের সাথে মেলাও</small></button><button onclick="X.tab('syl')">🗺️<br>সিলেবাস<br><small>আপলোড, কী কী পড়তে হবে, বাদ/বাকি</small></button></div>`;
+tab(n){const t=who().t;let h=`<button onclick="X.close()">✕ বন্ধ</button> <button onclick="X.tab('find')">খোঁজো</button> <button onclick="X.tab('hw')">HW খাতা</button>${t?' <button onclick="X.tab(\'com\')">কমন চেক</button>':''}<hr>`;
 if(n==='find')h+=`<p>বলো বা লেখো: কোন স্লাইড বা ম্যাথ চাও?</p><input id="xQ" placeholder="যেমন: Kp Kc এর স্লাইড"> <button onclick="X.mic()">🎙️ বলো</button> <button onclick="X.find()">খুঁজো</button><div id="xO"></div>`;
 if(n==='hw')h+=`<h3>প্রশ্নের ফাইল আপলোড (ছবি/PDF)</h3><input id="xT" placeholder="অধ্যায়ের নাম"><input type="file" id="xF" accept="image/*,application/pdf"><button onclick="X.add()">ফাইল রাখো</button>${t?'':`<h3>সমাধান জমা দাও</h3><select id="xS">${opts()}</select><br><input id="xR" placeholder="অনুশীলনী ও নম্বর: 1.1 4"><input type="file" id="xA" accept="image/*"><button onclick="X.submit()">জমা দাও</button><div id="xO"></div>`}<h3>${t?'ছাত্রদের খাতা':'আমার HW নোট'}</h3><button onclick="X.book()">সিরিয়ালে দেখাও</button><div id="xB"></div>`;
-if(n==='pr')h+=`<h3>📒 অনুশীলনী (Practice)</h3>${t?`<div class="it"><b>নতুন অনুশীলনী আপলোড</b> <small>(PDF বা ছবি — প্রতিটা প্রশ্ন আলাদা হয়ে যাবে)</small><br><input id="xPt" placeholder="নাম (যেমন: অধ্যায় ৩ অনুশীলনী)"><br><input id="xPx" placeholder="অনুশীলনী নং (যেমন 1.1) — ছাত্রের আগে-জমা খাতা মেলাতে"><br><input type="file" id="xPf" accept="image/*,application/pdf" multiple><br><select id="xPu"><option value="">সব ছাত্রের জন্য</option>${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select> <button onclick="X.prExtract()">প্রশ্ন আলাদা করো</button> <button onclick="X.stopC()">থামাও</button><p id="xP"></p><div id="xPR"></div></div><div class="it"><b>✍️ নিজে টাইপ করে / ছবি দিয়ে প্রশ্ন দাও</b><br><small>প্রতি লাইনে একটা প্রশ্ন: <b>4(iii) | প্রশ্নের লেখা</b> (লাইনে | না থাকলে ১, ২, ৩… নম্বর হবে)। ছবির প্রশ্ন হলে নিচে ছবি দাও — প্রতিটা ছবি একটা প্রশ্ন; পরে যেকোনো প্রশ্নে ছবি যোগও করা যাবে। উপরের নাম, অনুশীলনী নং আর "কার জন্য" এখানেও লাগবে।</small><br><textarea id="xPtx" rows="6" style="width:100%" placeholder="1 | x² + y² = 25 বৃত্তের কেন্দ্র নির্ণয় করো&#10;2(i) | ..."></textarea><br><input type="file" id="xPim" accept="image/*" multiple> <button onclick="X.prTyped()">প্রশ্নগুলো তৈরি করো</button></div>`:''}${t?'':`<div class="it"><b>📷 খাতার ছবি জমা দাও (যত খুশি, যেকোনো সময়)</b><br><small>ছবি বেছে নাও — লেবেল লেখা <b>ঐচ্ছিক</b>। জানলে লিখে দাও (যেমন <b>1.1 4-iii</b>, একাধিক হলে কমা: 1.1 4-iii, 5); না জানলে ফাঁকা রাখো — AI খাতা দেখে নিজেই বুঝে নেবে কোন অনুশীলনীর কোন প্রশ্ন। অনুশীলনী আগে থেকে থাকলে এখনই চেক হবে; না থাকলে স্যার আপলোড করলেই নিজে থেকে মিলিয়ে চেক হয়ে প্র্যাকটিস বুকে যাবে। একই প্রশ্নের উত্তর দুই-তিন পাতায় হলে পরের পাতায় "আগের ছবির পরের পাতা" টিক দাও।</small><br><input type="file" id="xIf" accept="image/*" multiple onchange="X.inList()"><div id="xIl"></div><button onclick="X.inSend()">সব জমা দাও</button> <button onclick="X.stopC()">থামাও</button><div id="xIm"></div><div id="xIp"></div></div>`}<div id="xPL">লোড হচ্ছে…</div><div id="xPV"></div><p><small><a href="#" onclick="X.tab('hw');return false">পুরনো HW খাতা (ফাইল থেকে নম্বর লিখে জমা)</a></small></p>`;
-if(n==='bk')h+=`<h3>📚 ${t?'ছাত্রের':'আমার'} প্র্যাকটিস বুক</h3>${t?`<select id="xBU">${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select> <button onclick="X.bkLoad()">দেখো</button>`:''}<div id="xBK">${t?'ছাত্র বেছে "দেখো" চাপো':'লোড হচ্ছে…'}</div>`;
-if(n==='syl')h+=`<h3>সিলেবাস আপলোড</h3><input id="xSt" placeholder="নাম (যেমন: CT-3 পদার্থ)"><br><textarea id="xSx" rows="3" style="width:100%" placeholder="সিলেবাস লিখে দাও (ঐচ্ছিক)"></textarea><br><input type="file" id="xSf" accept="image/*,application/pdf" multiple> ${t?`<select id="xSU"><option value="">সবার জন্য / সব সিলেবাস</option>${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select>`:''}<button onclick="X.sylAdd()">সেভ করো</button><div id="xSm"></div><h3>সেভ করা সিলেবাস</h3><div id="xSL"></div><div id="xSV"></div>`;
-if(n==='com')h+=`<h3>কমন চেক</h3><p>পরীক্ষার প্রশ্নের সব পাতার ছবি/PDF একসাথে বেছে নাও (৬–১০ পাতা হলেও চলবে)।</p><input type="file" id="xE" accept="image/*,application/pdf" multiple><div id="xEl"></div>${t?`<select id="xU">${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select>`:''}<p>${t?'এই ছাত্রের':'তোমার'} HW, রিভিশন/প্রশ্ন ব্যাংক, ক্লাস নোট, মাই নোট, পরীক্ষা, প্র্যাকটিস আর আপলোড করা ফাইল — সব একসাথে মেলানো হবে। বড় হলে কয়েক মিনিট লাগতে পারে, কিন্তু কিছু বাদ যাবে না।</p><p><label><input type="checkbox" id="xFull"> পুরো স্ক্যান (বেশি সময় লাগে, ট্যাগের উপর নির্ভর করে না)</label></p><p>সিলেবাস (ঐচ্ছিক): <select id="xSyl"><option value="">— দিচ্ছি না —</option></select></p><button onclick="X.common()">মিলিয়ে দেখুন</button> <button onclick="X.stopC()">থামাও</button><div id="xO"></div>`;
-$('xBox').innerHTML=h;if(n==='com')X.cwire();if(n==='syl')X.sylInit();if(n==='pr')X.prInit();if(n==='bk'&&!t)X.bkLoad();},
+if(n==='com')h+=`<p>পরীক্ষার প্রশ্ন (ছবি/PDF)</p><input type="file" id="xE" accept="image/*,application/pdf"><br><select id="xU">${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select><p>এই ছাত্রের প্রশ্ন ব্যাংক, নোট, আপলোড করা ফাইল আর পড়ানো টপিক সবকিছুর সাথে মেলানো হবে।</p><button onclick="X.common()">মিলিয়ে দেখুন</button><div id="xO"></div>`;
+$('xBox').innerHTML=h;},
 mic(){const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){alert('এই ব্রাউজারে ভয়েস নেই, লিখে খুঁজো');return;}const r=new R();r.lang='bn-BD';r.onresult=v=>{$('xQ').value=v.results[0][0].transcript;X.find();};r.start();},
 async find(){const q=$('xQ').value.trim();if(!q)return;$('xO').innerHTML='খুঁজছি...';const r=await call('askXFind',{q});found=r.hits||[];
 $('xO').innerHTML=found.length?`<p>${r.total}টি পাওয়া গেছে${r.total>found.length?', প্রথম '+found.length+'টি দেখাচ্ছি':''}</p>`+found.map((i,k)=>`<div class="it"><b>${e(i.label)}</b><br>${e(i.type==='q'?i.text:i.text.slice(0,120))}${i.type==='q'?'':`<br><button onclick="X.go(${k})">খোলো</button>`}</div>`).join(''):'কিছু পাওয়া যায়নি, অন্যভাবে বলো';try{renderAllMath($('xO'));}catch(x){}},
@@ -33204,182 +33214,10 @@ async submit(){const s=$('xR').value.replace(/[০-৯]/g,d=>'০১২৩৪৫
 async book(){const r=await call('askXMine');const c=(a,b)=>a.localeCompare(b,'bn',{numeric:true});const d=(r.data||[]).sort((a,b)=>c(a.name,b.name)||c(a.title,b.title)||c(a.ex,b.ex)||c(a.no,b.no));let last='';
 $('xB').innerHTML=d.map(x=>{const g=(x.name?x.name+' — ':'')+x.title,head=g!==last?`<h3>${e(g)}</h3>`:'';last=g;return head+`<div class="it"><b>${e(x.ex)} এর ${e(x.no)}</b> (${e(x.v)})<br>${e(x.q)}<br><small>${e(x.fb)}</small><br><button onclick="X.img('${e(x.id)}',this)">আমার খাতা দেখাও</button></div>`;}).join('')||'এখনো কিছু জমা নেই';},
 async img(id,b){const r=await call('askXImg',{id});if(r.data)b.outerHTML=`<img style="max-width:100%" src="data:image/jpeg;base64,${r.data}">`;},
-async cwireSyl(){const s=$('xSyl');if(!s)return;while(s.options.length>1)s.remove(1);const r=await cq('askXSyList',{student:who().t&&$('xU')?$('xU').value:''},1);(r.data||[]).forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.title+(d.ownerName?' ('+d.ownerName+')':'');s.appendChild(o);});},
-sylStu(){return who().t&&$('xSU')?$('xSU').value:'';},
-async sylInit(){const T=who().t;if(T&&$('xSU')){$('xSU').onchange=()=>{X.sylList();$('xSV').innerHTML='';};}await X.sylList();},
-async sylList(){const r=await cq('askXSyList',{student:X.sylStu()},2),T=who().t;if(!$('xSL'))return;
-$('xSL').innerHTML=(r.data||[]).map(d=>`<div class="it"><b>${e(d.title)}</b> <small>${e(d.date)} · ${d.n}টি অধ্যায}${d.ownerName?' · '+e(d.ownerName):''}</small><br><button onclick="X.sylView('${e(d.id)}')">পথ দেখাও</button>${T?` <button onclick="X.sylCmp('${e(d.id)}')">তুলনা (বাদ/বাকি/ফাঁক)</button>`:''} <button onclick="X.sylDel('${e(d.id)}')">মোছো</button></div>`).join('')||'এখনো কোনো সিলেবাস সেভ করা নেই';},
-async sylAdd(){const title=($('xSt').value.trim()||'সিলেবাস'),text=$('xSx').value.trim(),fs=X.sorted($('xSf').files).slice(0,4);
-if(!text&&!fs.length){alert('সিলেবাস লেখো বা ছবি/PDF দাও');return;}
-if(fs.some(f=>f.type==='application/pdf'&&f.size>10e6)){alert('PDF ১০ MB-এর কম দাও');return;}
-$('xSm').textContent='সিলেবাস পড়ছি…';const files=[];
-try{for(const f of fs)files.push(await X.readOne(f));}catch(x){$('xSm').textContent='ফাইল পড়া যায়নি';return;}
-X.stop=false;const r=await cq('askXSyAdd',{title,text,files,student:X.sylStu()},2);
-if(r.status!=='success'){$('xSm').textContent=r.message||'হয়নি';return;}
-$('xSm').innerHTML='✅ সেভ হয়েছে। পাওয়া অধ্যায়:<br>'+(r.chapters||[]).map(c=>'• '+e(c)).join('<br>');$('xSt').value='';$('xSx').value='';$('xSf').value='';X.sylList();},
-async sylDel(id){if(!confirm('মুছবে?'))return;await cq('askXSyDel',{id,student:X.sylStu()},1);X.sylList();$('xSV').innerHTML='';},
-async sylView(id){$('xSV').textContent='সাজাচ্ছি…';const r=await cq('askXSyView',{id,student:X.sylStu()},2);if(r.status!=='success'){$('xSV').textContent=r.message||'হয়নি';return;}
-const lst=(a,tag)=>a.length?`<details><summary>${tag} ${a.length}টি (${a.filter(x=>x.done).length}টি করা)</summary>${a.map(x=>`<div class="it">${x.done?'✔ ':''}${e(x.snip||x.title)} <small>${e(x.date)}</small></div>`).join('')}</details>`:'';
-$('xSV').innerHTML=`<h3>${e(r.title)}</h3>`+r.tree.map(ch=>`<h4>${e(ch.subject)} › ${e(ch.chapter)}${ch.part?' <small>('+e(ch.part)+')</small>':''}</h4>`+ch.topics.map(T=>`<div class="it"><b>${e(T.topic)}</b>${T.taught?' ✔ ক্লাসে পড়ানো হয়েছে':''}<br>${T.notes.length?T.notes.map(n=>`<button onclick="X.sylNote('${e(n.noteId)}')">📖 ${e(n.title||'নোট')}</button>`).join(' ')+'<br>':'<small>⚠️ ক্লাস স্লাইড/নোট নেই</small><br>'}${T.mcqN?lst(T.mcq,'MCQ')+(T.mcqN>T.mcq.length?`<small>(প্রথম ${T.mcq.length}টি দেখানো)</small>`:''):'<small>MCQ নেই</small>'}${lst(T.cq,'CQ')}<small>${T.hw?' HW '+T.hw+' ':''}${T.sb?' জ্ঞান/অনুধাবন '+T.sb+' ':''}${T.exam?' পরীক্ষার প্রশ্ন '+T.exam:''}</small></div>`).join('')).join('');try{renderAllMath($('xSV'));}catch(x){}},
-async sylNote(id){const n=(await getAllNotes()).find(n=>String(n.id)===id);if(!n){alert('নোটটা পাওয়া যায়নি');return;}X.close();window.__notesListCtx={subject:n.subject,items:[n]};await viewNoteSlide(0);},
-async sylCmp(id){const st=X.sylStu();if(!st){alert('আগে ছাত্র বেছে নাও');return;}$('xSV').textContent='তুলনা করছি…';const r=await cq('askXSyCmp',{id,student:st},2);if(r.status!=='success'){$('xSV').textContent=r.message||'হয়নি';return;}
-const ul=(a)=>a.length?'<ul>'+a.map(x=>`<li>${e(x)}</li>`).join('')+'</ul>':'<p>নেই</p>';
-$('xSV').innerHTML=`<h3>${e(r.title)} — তুলনা</h3>${r.hasCov?'':'<p><small>এই ছাত্রের "পড়ানো টপিক" এখনো টিক দেওয়া নেই, তাই বাকি/বাদের তালিকা ঠিক আসবে না।</small></p>'}<h4>❌ পড়ানো হয়েছে কিন্তু সিলেবাসে নেই (বাদ)</h4>${ul(r.extra)}<h4>⚠️ অধ্যায় সিলেবাসে আছে, কিন্তু এই টপিক আংশিক সিলেবাসের বাইরে</h4>${ul(r.partialOut)}<h4>⏳ সিলেবাসে আছে, এখনো পড়ানো হয়নি</h4>${ul(r.pending)}<h4>📭 কনটেন্টের ফাঁক (নোট/MCQ নেই)</h4>${ul(r.gaps.map(g=>g.name+' — '+[g.noNote?'নোট নেই':'',g.noMcq?'MCQ নেই':''].filter(Boolean).join(', ')))}`;},
-async prQImg(id,b){const r=await cq('askXPrQImg',{qid:id},2);if(r.data)b.outerHTML=`<img style="max-width:100%" src="data:image/jpeg;base64,${r.data}">`;},
-async prRowImg(i,del){X.prSync();const q=X.PR.out[i];if(del){delete q.img;X.prRender();return;}const f=$('xPi'+i).files[0];if(!f)return;let d;try{d=await X.readOne(f);}catch(x){alert('ছবি পড়া যায়নি');return;}if(d.mime!=='image/jpeg'){alert('শুধু ছবি দাও');return;}q.img=d;X.prRender();},
-async prTyped(){const raw=$('xPtx').value,fs=X.sorted($('xPim').files);if(!$('xPt').value.trim()){alert('অনুশীলনীর নাম দাও');return;}if(!raw.trim()&&!fs.length){alert('প্রশ্ন লেখো বা ছবি দাও');return;}
-const lines=raw.split('\n').filter(l=>l.trim()),piped=lines.some(l=>l.includes('|')),out=[];
-lines.forEach(l=>{if(piped){const k=l.indexOf('|');if(k>-1)out.push({n:l.slice(0,k).trim(),t:l.slice(k+1).trim()});else if(out.length)out[out.length-1].t+='\n'+l.trim();else out.push({n:'1',t:l.trim()});}else out.push({n:String(out.length+1),t:l.trim()});});
-let k=out.length;for(const f of fs){let d;try{d=await X.readOne(f);}catch(x){alert(f.name+' পড়া যায়নি');return;}if(d.mime!=='image/jpeg'){alert('শুধু ছবি দাও');return;}k++;out.push({n:String(k),t:'',img:d});}
-if(out.filter(q=>q.img).length>20){alert('একবারে সর্বোচ্চ ২০টা ছবির প্রশ্ন');return;}
-X.PR={out};X.prog(`${out.length}টি প্রশ্ন তৈরি হয়েছে — নম্বর/লেখা দেখে ঠিক করো, তারপর সেভ`);X.prRender();},
-async prInit(){await X.prList();if(!who().t){X.inPend();X.inRun();}},
-inList(){const fs=X.sorted($('xIf').files);X.inFs=fs;$('xIl').innerHTML=fs.map((f,i)=>`<div class="it"><img src="${URL.createObjectURL(f)}" style="height:70px;vertical-align:middle;border-radius:6px"> <input id="xIn${i}" placeholder="ঐচ্ছিক — যেমন 1.1 4-iii" size="22">${i?` <label><input type="checkbox" id="xIc${i}"> আগের ছবির পরের পাতা</label>`:''}</div>`).join('');},
-async inSend(){const fs=X.inFs||[];if(!fs.length){alert('খাতার ছবি দাও');return;}
-const gs=[];let cur=null;
-for(let i=0;i<fs.length;i++){const l=($('xIn'+i).value||'').trim(),c=i&&$('xIc'+i)&&$('xIc'+i).checked;if(c&&cur)cur.fs.push(fs[i]);else{cur={label:l,fs:[fs[i]]};gs.push(cur);}}
-if(gs.some(g=>g.label&&!/^[০-৯0-9]+(?:\.[০-৯0-9]+)*[\s,#:-]+\S/.test(g.label))){alert('লেবেল এভাবে লেখো: 1.1 4-iii (আগে অনুশীলনী নম্বর, তারপর প্রশ্ন নম্বর) — না জানলে ফাঁকা রাখো');return;}
-if(gs.some(g=>g.fs.length>3)){alert('একই প্রশ্নের জন্য সর্বোচ্চ ৩টা ছবি দাও');return;}
-X.stop=false;const m=$('xIm'),lines=[];let n=0,okN=0,waitN=0;
-for(const g of gs){if(X.stop){lines.push('⏹ থামানো হয়েছে');break;}n++;m.textContent=`জমা হচ্ছে… ${n}/${gs.length}`;const nm=g.label||('ছবি '+n);
-let files=[];try{for(const f of g.fs)files.push(await X.readOne(f));}catch(x){lines.push('❌ '+e(nm)+' — ছবি পড়া যায়নি');continue;}
-const r=await cq('askXPrInbox',{label:g.label,files},2);
-if(r.status!=='success'){lines.push('❌ '+e(nm)+' — '+e(r.message||'হয়নি'));continue;}
-(r.results||[]).forEach(x=>{okN++;lines.push('✅ '+e(x.ex||r.ex)+' · '+e(x.no)+': <b>'+e(x.verdict)+'</b> — '+e(x.feedback));});
-if((r.waiting||[]).length){waitN++;lines.push('⏳ '+e(r.ex)+' · '+r.waiting.map(v=>e(v)).join(', ')+' — জমা আছে, অনুশীলনী আপলোড হলেই নিজে থেকে চেক হবে');}
-else if(r.unl&&r.kept){waitN++;lines.push('⏳ '+e(nm)+' — জমা আছে; এখন কোনো প্রশ্নের সাথে মেলেনি বা বাকি অংশ আছে, নতুন অনুশীলনী এলে নিজে থেকে আবার মিলিয়ে চেক হবে');}
-m.innerHTML=lines.join('<br>');}
-m.innerHTML=`<b>${okN}টি চেক হয়েছে${waitN?', '+waitN+'টি অপেক্ষায়':''}</b><br>`+lines.join('<br>');
-$('xIf').value='';$('xIl').innerHTML='';X.inFs=[];X.inPend();X.prList();},
-async inPend(){const r=await cq('askXPrPending',{},1);if(!$('xIp'))return;const d=r.data||[];
-$('xIp').innerHTML=d.length?`<b>⏳ অপেক্ষায় আছে (${d.length}টি)</b>`+d.map(x=>`<div class="it">${x.unl?'লেবেল ছাড়া ছবি':e(x.ex)+' · '+x.nos.map(v=>e(v)).join(', ')} <small>${e(x.date)}${x.unl?(x.hasSet?' · কোনো প্রশ্নের সাথে মেলেনি/বাকি অংশ আছে — নতুন অনুশীলনী এলে আবার চেক হবে':' · অনুশীলনী আসার অপেক্ষায়'):x.hasSet?(x.tries>=3?' · চেক করা যায়নি — ছবি/নম্বর দেখে মুছে আবার দাও':' · অনুশীলনী আছে, চেক হচ্ছে'):' · অনুশীলনী এখনো আপলোড হয়নি'}</small> <button onclick="X.inDel('${e(x.id)}')">মোছো</button></div>`).join(''):'';},
-async inDel(id){if(!confirm('এই জমা-রাখা খাতা মুছবে?'))return;await cq('askXPrPendDel',{id},1);X.inPend();},
-async inRun(){if(X.inBusy)return;X.inBusy=1;try{for(let k=0;k<15;k++){const r=await cq('askXPrProcess',{},1);if(r.status!=='success'||!r.done)break;await X.prList();await X.inPend();if(!r.left)break;}}finally{X.inBusy=0;}},
-async prProcAll(){X.curStu='';let tot=0;for(let k=0;k<30;k++){X.prog(`ছাত্রদের আগে-জমা খাতা চেক করছি… (${tot}টি হয়েছে)`);const r=await cq('askXPrProcess',{student:''},1);if(r.status!=='success'||!r.done)break;tot+=r.done;if(!r.left)break;}return tot;},
-async prList(){const r=await cq('askXPrList',{},2),T=who().t;if(!$('xPL'))return;if($('xPAs')){const cur=$('xPAs').value;while($('xPAs').options.length>1)$('xPAs').remove(1);(r.data||[]).forEach(d=>{const o=document.createElement('option');o.value=d.id;o.textContent=d.title;$('xPAs').appendChild(o);});$('xPAs').value=cur;}$('xPL').innerHTML=(r.data||[]).map(d=>`<div class="it"><b>${e(d.title)}</b> <small>${d.n}টি প্রশ্ন${T?'':' · তুমি করেছো '+d.done+'টি'}${T&&d.ownerName?' · '+e(d.ownerName):''} · ${e(d.date)}</small><br><button onclick="X.prOpen('${e(d.id)}')">খোলো</button>${T?` <button onclick="X.prDel('${e(d.id)}')">মোছো</button>`:''}</div>`).join('')||'এখনো কোনো অনুশীলনী নেই';},
-async prDel(id){if(!confirm('অনুশীলনী, তার প্রশ্ন আর সবার উত্তর মুছে যাবে। মুছবে?'))return;await cq('askXPrDel',{id},1);$('xPV').innerHTML='';X.prList();},
-async prOpen(id){X.prCur=id;const T=who().t,sv=T&&$('xPS')?$('xPS').value:'';$('xPV').textContent='লোড হচ্ছে…';
-const r=await cq('askXPrSet',{id,student:sv},2);if(r.status!=='success'){$('xPV').textContent=r.message||'হয়নি';return;}
-const qh=q=>`<div class="it"><b>${e(q.no)}.</b> <span style="white-space:pre-wrap">${e(q.text)}</span>${q.img?`<br><button onclick="X.prQImg('${e(q.id)}',this)">🖼️ প্রশ্নের ছবি দেখো</button>`:''}${q.chapter?`<br><small>${e(q.subject)} › ${e(q.chapter)}</small>`:''}<br>${q.a?`<b>${e(q.a.v)}</b>: ${e(q.a.fb)} <small>${e(q.a.date)}</small> <button onclick="X.prImg('${e(q.a.id)}',this)">খাতা দেখো</button><br>`:''}${T?'':`<input type="file" id="prf_${e(q.id)}" accept="image/*" multiple> <button onclick="X.prSub('${e(q.id)}')">${q.a?'আবার জমা দাও':'জমা দাও'}</button><div id="prm_${e(q.id)}"></div>`}</div>`;
-$('xPV').innerHTML=`<h3>${e(r.title)}</h3>`+(T?`<select id="xPS" onchange="X.prOpen('${e(id)}')"><option value="">ছাত্রের উত্তর দেখতে ছাত্র বেছে নাও</option>${Object.keys(D.students).map(k=>`<option value="${e(k)}">${e(D.students[k])}</option>`).join('')}</select>`:`<div class="it"><b>এক বা একাধিক পাতায় অনেক উত্তর লিখেছো?</b><br><input type="file" id="xPB" accept="image/*" multiple> <button onclick="X.prAuto('${e(id)}')">সব উত্তর একসাথে জমা দাও</button><div id="xPBm">${X.prMsg||''}</div></div>`)+r.qs.map(qh).join('');
-X.prMsg='';if(T&&sv&&$('xPS'))$('xPS').value=sv;try{renderAllMath($('xPV'));}catch(x){}},
-async prImg(id,b){const r=await cq('askXPrImg',{id,idx:0},2);if(!r.data)return;let h=`<img style="max-width:100%" src="data:image/jpeg;base64,${r.data}">`;for(let k=1;k<(r.n||1);k++){const x=await cq('askXPrImg',{id,idx:k},2);if(x.data)h+=`<img style="max-width:100%" src="data:image/jpeg;base64,${x.data}">`;}b.outerHTML=h;},
-async prFiles(id,max){const el=$(id),fs=X.sorted(el&&el.files).slice(0,max);if(!fs.length){alert('খাতার ছবি দাও');return null;}const out=[];try{for(const f of fs)out.push(await X.readOne(f));}catch(x){alert('ছবি পড়া যায়নি');return null;}return out;},
-async prSub(qid){const files=await X.prFiles('prf_'+qid,3);if(!files)return;$('prm_'+qid).textContent='AI খাতা দেখছে…';X.stop=false;const r=await cq('askXPrSubmit',{setId:X.prCur,qid,files},1);if(r.status!=='success'){$('prm_'+qid).textContent=r.message||'হয়নি';return;}await X.prOpen(X.prCur);},
-async prAuto(setId){const inId=setId?'xPB':'xPA',msg0=setId?'xPBm':'xPAm',sid=setId||($('xPAs')?$('xPAs').value:'');const files=await X.prFiles(inId,5);if(!files)return;const msg=$(msg0);X.stop=false;let from=0,imgs=null,all=[],err='',g=0;
-while(g++<12){msg.textContent=`AI খাতা মেলাচ্ছে… (${all.length}টি প্রশ্নের উত্তর পাওয়া গেছে)`;const r=await cq('askXPrBulk',{setId:sid,from,imgs,files:imgs?[]:files},2);if(r.status!=='success'){err=r.message||'হয়নি';break;}imgs=r.imgs||imgs;all=all.concat(r.results||[]);if(r.next===undefined||r.next<0)break;from=r.next;}
-if(all.length){X.prMsg=`✅ ${all.length}টি প্রশ্নের উত্তর মেলানো হয়েছে:<br>`+all.map(x=>e(x.setTitle)+' · '+e(x.no)+' ('+e(x.verdict)+')').join('<br>')+(err?'<br>'+e(err):'');}
-else X.prMsg=e(err||'কোনো প্রশ্নের উত্তর মেলানো যায়নি — ছবি পরিষ্কার আর প্রশ্নের নম্বর/লেখা স্পষ্ট কিনা দেখো');
-if(setId){await X.prOpen(setId);}else{msg.innerHTML=X.prMsg;X.prMsg='';}X.prList();},
-async prExtract(){const fs=X.sorted($('xPf').files);if(!$('xPt').value.trim()){alert('অনুশীলনীর নাম দাও');return;}if(!fs.length){alert('PDF বা ছবি দাও');return;}if(fs.some(f=>!/^image\/|^application\/pdf$/.test(f.type))){alert('শুধু ছবি বা PDF দাও');return;}
-X.stop=false;X.err='';$('xPR').innerHTML='';const out=await X.extract(fs);if(!out||!out.length){X.prog('প্রশ্ন পড়া যায়নি'+(X.err?' ('+X.err+')':'')+' — আবার চেষ্টা করো');return;}
-X.PR={out};X.prog(`${out.length}টি প্রশ্ন পাওয়া গেছে — দেখে নাও, ভুল থাকলে ঠিক করো`);X.prRender();},
-prRender(){const o=X.PR.out;$('xPR').innerHTML=o.map((q,i)=>`<div class="it"><b>নং</b> <input id="xPn${i}" value="${e(q.n)}" size="6"> <button onclick="X.prDrop(${i})">✕ বাদ</button><br><textarea id="xPq${i}" rows="3" style="width:100%">${e(q.t)}</textarea><br>${q.img?`<img src="data:${q.img.mime};base64,${q.img.data}" style="max-height:90px;vertical-align:middle"> <button onclick="X.prRowImg(${i},1)">🗑 ছবি সরাও</button> `:''}<input type="file" id="xPi${i}" accept="image/*" onchange="X.prRowImg(${i})"></div>`).join('')+`<button onclick="X.prSave()">✅ সেভ করো (${o.length}টি প্রশ্ন)</button>`;},
-prSync(){X.PR.out.forEach((q,i)=>{if($('xPn'+i)){q.n=$('xPn'+i).value;q.t=$('xPq'+i).value;}});},
-prDrop(i){X.prSync();X.PR.out.splice(i,1);X.prRender();},
-async prSave(){X.prSync();const qs=X.PR.out.filter(q=>q.t.trim()||q.img).map(q=>({n:q.n,t:q.t,img:q.img}));if(!qs.length)return;if(qs.filter(q=>q.img).length>20){alert('একবারে সর্বোচ্চ ২০টা ছবির প্রশ্ন সেভ করা যায় — কিছু ছবি সরিয়ে দুই ভাগে সেভ করো');return;}X.prog('সেভ করছি ও অধ্যায় ঠিক করছি…');const r=await cq('askXPrSetAdd',{title:$('xPt').value.trim(),ex:$('xPx')?$('xPx').value.trim():'',student:$('xPu').value,qs},1);if(r.status!=='success'){X.prog(r.message||'সেভ হয়নি');return;}X.prog(`✅ ${r.n}টি প্রশ্ন সেভ হয়েছে। প্রশ্ন-ব্যাংকে আলাদা আলাদা প্রশ্ন হিসেবে গেছে: ${r.banked}টি (বিষয়/অধ্যায়/টপিকসহ)${r.banked<r.n?' — বাকিগুলোর বিষয় ঠিক করা যায়নি, ব্যাংকে যায়নি':''}`);$('xPR').innerHTML='';X.PR=null;$('xPf').value='';X.prList();const tot=await X.prProcAll();if(tot&&$('xP'))$('xP').textContent+=` · ✅ ছাত্রদের আগে-জমা ${tot}টি খাতা চেক হয়ে প্র্যাকটিস বুকে গেছে`;},
-async bkLoad(){const T=who().t,st=T?$('xBU').value:'';if(T&&!st){alert('ছাত্র বেছে নাও');return;}$('xBK').textContent='লোড হচ্ছে…';const r=await cq('askXPrBook',{student:st},2);if(r.status!=='success'){$('xBK').textContent=r.message||'হয়নি';return;}
-const g={};(r.items||[]).forEach(x=>{const k=(x.subject||'')+'|'+(x.chapter||'');(g[k]=g[k]||[]).push(x);});
-const keys=Object.keys(g).sort((a,b)=>a.localeCompare(b,'bn',{numeric:true})),c=(a,b)=>String(a).localeCompare(String(b),'bn',{numeric:true});
-$('xBK').innerHTML=keys.map(k=>{const sp=k.split('|'),a=g[k].sort((x,y)=>c(x.setTitle,y.setTitle)||c(x.no,y.no));return `<details><summary><b>${e(sp[0]?sp[0]+' › ':'')}${e(sp[1]||'অন্যান্য')}</b> <small>${a.length}${r.tot&&r.tot[k]?'/'+r.tot[k]:''}টি করা</small></summary>${a.map(x=>`<div class="it"><small>${e(x.setTitle)} · ${e(x.no)}</small><br><span style="white-space:pre-wrap">${e(x.text)}</span>${x.img?`<br><button onclick="X.prQImg('${e(x.qid)}',this)">🖼️ প্রশ্নের ছবি</button>`:''}<br><b>${e(x.v)}</b>: ${e(x.fb)} <small>${e(x.date)}</small> <button onclick="X.bkImg('${e(x.id)}',${x.legacy?'true':'false'},this)">খাতা দেখো</button></div>`).join('')}</details>`;}).join('')||'এখনো কোনো উত্তর জমা নেই';try{renderAllMath($('xBK'));}catch(x){}},
-bkImg(id,legacy,b){return legacy?X.img(id,b):X.prImg(id,b);},
-async pdfDoc(f){if(!window.pdfjsLib){await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s);});window.pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';}return window.pdfjsLib.getDocument({data:new Uint8Array(await f.arrayBuffer())}).promise;},
-async pdfPage(doc,i){const pg=await doc.getPage(i),v0=pg.getViewport({scale:1}),k=1800/Math.max(v0.width,v0.height),v=pg.getViewport({scale:k}),c=document.createElement('canvas');c.width=Math.round(v.width);c.height=Math.round(v.height);await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;return {mime:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]};},
-stop:false,S:null,
-sorted(fl){return Array.from(fl||[]).sort((a,b)=>a.name.localeCompare(b.name,'en',{numeric:true}));},
-cwire(){const el=$('xE');if(!el)return;X.cwireSyl();if($('xU'))$('xU').onchange=()=>X.cwireSyl();el.onchange=()=>{const fs=X.sorted(el.files);$('xEl').innerHTML=fs.length?`<small>${fs.length}টি ফাইল, এই ক্রমে পড়া হবে:</small><ol>${fs.map(f=>`<li>${e(f.name)}</li>`).join('')}</ol>`:'';};},
-prog(t){if($('xP'))$('xP').textContent=t;},
-stopC(){X.stop=true;X.prog('থামানো হচ্ছে…');},
-readOne(f){return new Promise((ok,no)=>{const r=new FileReader();r.onerror=()=>no();r.onload=()=>{if(!/^image/.test(f.type))return ok({mime:'application/pdf',data:r.result.split(',')[1]});const m=new Image();m.onerror=()=>no();m.onload=()=>{const k=Math.min(1,1800/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=Math.round(m.width*k);c.height=Math.round(m.height*k);c.getContext('2d').drawImage(m,0,0,c.width,c.height);ok({mime:'image/jpeg',data:c.toDataURL('image/jpeg',.85).split(',')[1]});};m.src=r.result;};r.readAsDataURL(f);});},
-async extract(fs){
-const out=[];let lastStem='';
-const tail=()=>{const l=out[out.length-1];return l?('['+l.n+'] '+l.t).slice(-500):'';};
-const add=qs=>{(qs||[]).forEach(q=>{const parts=(q.parts&&q.parts.length)?q.parts.map(p=>({n:`${q.n}(${p.l})`,t:((q.stem||lastStem)?(q.stem||lastStem)+' — ':'')+p.t})):[{n:String(q.n||''),t:String(q.text||'')}];
-if(q.stem)lastStem=q.stem;
-if(q.cont&&out.length&&!(q.parts&&q.parts.length)){out[out.length-1].t+=' '+parts[0].t;return;}
-parts.forEach(p=>{if(p.t.trim())out.push(p);});});};
-let group=[],pg=0;
-const flush=async()=>{if(!group.length)return true;X.prog(`প্রশ্নপত্র পড়ছি… পাতা ${pg}/${fs.length}`);const g=group;group=[];let r=await cq('askXCmExtract',{files:g,prev:tail()});
-if(r.status==='success'){add(r.qs);return true;}
-if(g.length>1){for(const one of g){const r1=await cq('askXCmExtract',{files:[one],prev:tail()});if(r1.status!=='success'){X.err=r1.message||'';return false;}add(r1.qs);}return true;}
-X.err=r.message||'';return false;};
-for(const f of fs){
-if(X.stop)return null;
-if(f.type==='application/pdf'){
-let doc=null;try{X.prog('PDF খুলছি…');doc=await X.pdfDoc(f);}catch(x){doc=null;}
-if(doc){
-if(!(await flush()))return null;
-const np=Math.min(doc.numPages,20);
-for(let i=1;i<=np;i++){if(X.stop)return null;X.prog(`PDF-এর পাতা ${i}/${np} ছবি করছি…`);try{group.push(await X.pdfPage(doc,i));}catch(x){X.err='PDF-এর পাতা ছবি করা যায়নি';return null;}pg++;if(group.length===2&&!(await flush()))return null;}
-continue;
-}
-}
-let d;try{d=await X.readOne(f);}catch(x){alert(f.name+' পড়া যায়নি');return null;}
-if(d.mime==='application/pdf'){
-if(!(await flush()))return null;
-let from=1,total=0;
-while(!X.stop){X.prog(`PDF পড়ছি… পাতা ${from}${total?'/'+total:''}`);let r=await cq('askXCmExtract',{files:[d],from,to:from+1,prev:tail()}),step=2;
-if(r.status!=='success'){r=await cq('askXCmExtract',{files:[d],from,to:from,prev:tail()});step=1;}
-if(r.status!=='success'){X.err=r.message||'';return null;}
-add(r.qs);total=r.total||total;from+=step;if(total?from>total:!(r.qs||[]).length)break;if(from>80)break;}
-pg++;
-}else{group.push(d);pg++;if(group.length===2&&!(await flush()))return null;}
-}
-if(!(await flush()))return null;
-return out;
-},
-merge(m){const R=X.S.res;m.forEach(x=>{const i=Number(x.i);if(!i)return;const o=R[i]=R[i]||{same:[],type:[],cover:[],why:''};o.cover=o.cover||[];const b=x.k==='same'?o.same:(x.k==='cover'?o.cover:o.type);(x.src||[]).forEach(s=>{if(!b.some(y=>y.l===s.l))b.push(s);});if(x.k==='same'&&!o.why)o.why=x.why||'';if(x.k!=='same'&&!o.twhy)o.twhy=x.why||'';});},
-async runChunks(list){const S=X.S;let k=0,done=0;S.failed=[];
-const worker=async()=>{while(k<list.length&&!X.stop){const c=list[k++];const r=await cq('askXCmRun',{student:S.stu,fid:S.plan.fid,c,qs:S.qs});if(r.status!=='success')S.failed.push(c);else X.merge(r.m||[]);done++;X.prog(`ম্যাটেরিয়াল মেলাচ্ছি… ${done}/${list.length} অংশ (${S.out.length}টি প্রশ্ন)`);}};
-await Promise.all([worker(),worker()]);},
-kindOf(i){const o=X.S.res[i+1];return o&&o.same.length?'same':(o&&o.type.length?'type':(o&&o.cover&&o.cover.length?'cover':'out'));},
-report(){
-const S=X.S,n=S.out.length,L={same:'হুবহু কমন',type:'টাইপ কমন',cover:'ম্যাটেরিয়ালে আলোচিত',out:'বাইরে থেকে'},cnt={same:0,type:0,cover:0,out:0};
-const KN={bank:'প্রশ্ন ব্যাংক/রিভিশন',note:'ক্লাস নোট',hw:'HW',exam:'পরীক্ষা',practice:'প্র্যাকটিস',mynote:'মাই নোট',sb:'জ্ঞান/অনুধাবন',saved:'সেভ করা প্রশ্ন',college:'স্কুল/কলেজ আপলোড',file:'আপলোড ফাইল'};
-S.out.forEach((q,i)=>cnt[X.kindOf(i)]++);
-const pc=k=>Math.round(cnt[k]*100/n),src={};
-S.out.forEach((q,i)=>{const o=S.res[i+1];if(!o)return;const ks={};o.same.concat(o.type,o.cover||[]).forEach(s=>ks[s.k]=1);Object.keys(ks).forEach(k=>src[k]=(src[k]||0)+1);});
-const nm=who().t?(D.students[S.stu]||''):((who().s&&who().s.name)||'');
-const rows=S.out.map((q,i)=>{const o=S.res[i+1]||{same:[],type:[],cover:[]},k=X.kindOf(i);
-const lb=(a,t)=>a.slice(0,4).map(s=>`<div>${t} ${e(s.l)}${s.w?' <small>('+e(s.w)+')</small>':''}</div>`).join('');
-const tgs=(S.tg&&S.tg[i+1]||[]).join(', '),ins=S.ins&&S.ins[i+1];const meta=(tgs?`<br><small>অধ্যায়: ${e(tgs)}</small>`:'')+(ins===true?' <small>✅ সিলেবাসের ভেতরে</small>':(ins===false?' <small>⛔ সিলেবাসের বাইরে</small>':''));
-let w=lb(o.same,'✔')+lb(o.type,'≈')+lb(o.cover||[],'📖');if(k==='out'&&S.topic&&S.topic[i+1])w='<div>ম্যাটেরিয়ালে নেই, তবে পড়ানো টপিক: '+e(S.topic[i+1])+'</div>';
-const why=(o.why||o.twhy)?`<br><small>${e(o.why||o.twhy)}</small>`:'';
-return `<tr><td>${e(q.n)}</td><td style="white-space:pre-wrap">${e(q.t)}${meta}</td><td>${L[k]}</td><td>${w}${why}</td></tr>`;}).join('');
-X.rep=`${S.notes?`<p>${e(S.notes)}</p>`:''}<h2>কমন রিপোর্ট${nm?': '+e(nm):''}</h2><p>${new Date().toLocaleDateString('bn-BD')}, মোট ${n}টি প্রশ্ন</p><p>${Object.keys(L).map(k=>`<b>${L[k]}: ${pc(k)}% (${cnt[k]}টি)</b>`).join('<br>')}</p>${Object.keys(src).length?`<p>কোথায় কোথায় মিলেছে (কত প্রশ্ন): ${Object.keys(src).map(k=>e(KN[k]||k)+' '+src[k]).join(' · ')}</p>`:''}<table border="1" cellpadding="6" style="border-collapse:collapse;width:100%"><tr><th>নং</th><th>প্রশ্ন</th><th>ধরন</th><th>কোথায় মিলেছে</th></tr>${rows}</table>`;
-$('xRes').innerHTML=`<button onclick="X.pdf()">PDF বানাও / সেভ করো</button>${S.failed.length?` <button onclick="X.retry()">⚠️ ${S.failed.length}টি অংশ পড়া যায়নি — আবার চেষ্টা</button>`:''}`+X.rep;try{renderAllMath($('xRes'));}catch(x){}
-},
-async retry(){const S=X.S;if(!S)return;X.stop=false;const l=S.failed.slice();$('xRes').innerHTML='';await X.runChunks(l);X.prog(S.failed.length?'কিছু অংশ এখনো পড়া যায়নি':'শেষ');X.report();},
-async common(){
-const el=$('xE'),fs=X.sorted(el&&el.files);if(!fs.length){alert('প্রশ্নের ছবি/PDF দাও');return;}
-if(fs.some(f=>!/^image\/|^application\/pdf$/.test(f.type))){alert('শুধু ছবি বা PDF দাও');return;}
-if(fs.some(f=>f.type==='application/pdf'&&f.size>10e6)){alert('PDF ১০ MB-এর কম দাও, নইলে পাতার ছবি দাও');return;}
-const T=who().t,stu=T?$('xU').value:'';if(T&&!stu){alert('ছাত্র বেছে নাও');return;}
-X.stop=false;X.err='';X.curStu=stu;$('xO').innerHTML='<p id="xP"></p><div id="xRes"></div>';
-try{
-const out=await X.extract(fs);
-if(!out||!out.length){X.prog(X.stop?'থামানো হয়েছে':'প্রশ্ন পড়া যায়নি'+(X.err?' ('+X.err+')':'')+' — আবার চেষ্টা করো, না হলে পাতার ছবি দাও');return;}
-X.prog('ছাত্রের সব ম্যাটেরিয়াল সাজাচ্ছি…');
-const plan=await cq('askXCmPlan',{student:stu});
-if(plan.status!=='success'){X.prog(plan.message||'ম্যাটেরিয়াল সাজানো যায়নি');return;}
-const qs=out.map((q,i)=>({i:i+1,q:('['+q.n+'] '+q.t).slice(0,2500)}));
-X.prog('প্রশ্নগুলো কোন অধ্যায়ের তা দেখছি…');
-const tg=await cq('askXCmTag',{student:stu,fid:plan.fid,qs,full:$('xFull')&&$('xFull').checked?'1':'',syl:$('xSyl')?$('xSyl').value:''});
-if(tg.status!=='success'){X.prog(tg.message||'মেলানোর কাজ সাজানো যায়নি');return;}
-X.S={stu,out,qs,plan,res:{},failed:[],topic:{},tg:tg.tg||{},ins:tg.ins||null,notes:(plan.skipped?plan.skipped+'টি বড় ফাইল বাদ পড়েছে। ':'')+(tg.unsure?tg.unsure+'টি প্রশ্নের অধ্যায় বোঝা যায়নি, সেগুলো সব ট্যাগ-করা আইটেমের সাথে মেলানো হয়েছে।':'')};
-const list=[];for(let c=0;c<tg.jobs;c++)list.push(c);
-$('xRes').innerHTML=`<details><summary>${out.length}টি প্রশ্ন পাওয়া গেছে (ম্যাটেরিয়াল: ${plan.total}টি আইটেম, ট্যাগ-করা ${plan.tagged}টি; ${tg.jobs}টি মেলানোর কাজ)</summary>${out.map(q=>`<div class="it"><b>${e(q.n)}</b> <span style="white-space:pre-wrap">${e(q.t)}</span></div>`).join('')}</details>`;try{renderAllMath($('xRes'));}catch(x){}
-await X.runChunks(list);
-if(X.stop){X.prog('থামানো হয়েছে — এ পর্যন্ত যা মিলেছে তা নিচে');}
-else{
-const outs=out.map((q,i)=>({i:i+1,q:q.t.slice(0,600)})).filter(x=>X.kindOf(x.i-1)==='out');
-if(outs.length){X.prog('পড়ানো টপিকের সাথে দেখছি…');const r=await cq('askXCmTopic',{student:stu,qs:outs},2);(r.t||[]).forEach(x=>{if(x.topic)X.S.topic[x.i]=x.topic;});}
-X.prog('শেষ');
-}
-X.report();
-cq('askXCmClean',{student:stu,fid:plan.fid},1);
-}catch(x){X.prog('সমস্যা হয়েছে, আবার চেষ্টা করো');}
-},
+async common(){const f=await file('xE');$('xO').textContent='মেলাচ্ছি...';const r=await call('askXCommon',Object.assign({student:$('xU').value},f));if(!r.items){$('xO').textContent='';return;}
+const L={same:'হুবহু কমন',type:'টাইপ কমন',out:'বাইরে থেকে'},n=r.items.length;const pc=k=>Math.round(r.items.filter(i=>i.kind===k).length*100/n);
+X.rep=`<p>${e(r.note)}</p><h2>কমন রিপোর্ট: ${e(D.students[$('xU').value])}</h2><p>${new Date().toLocaleDateString('bn-BD')}, মোট ${n}টি প্রশ্ন</p><p>${Object.keys(L).map(k=>`<b>${L[k]}: ${pc(k)}%</b>`).join('<br>')}</p><table border="1" cellpadding="6" style="border-collapse:collapse;width:100%"><tr><th>প্রশ্ন</th><th>ধরন</th><th>কোথায় মিলেছে</th></tr>${r.items.map(i=>`<tr><td>${e(i.q)}</td><td>${L[i.kind]||e(i.kind)}</td><td>${e(i.match)}</td></tr>`).join('')}</table>`;
+$('xO').innerHTML=`<button onclick="X.pdf()">PDF বানাও / সেভ করো</button>`+X.rep;},
 pdf(){const w=window.open('','_blank');if(!w){alert('পপ-আপ চালু করো');return;}w.document.write('<meta charset="utf-8"><title>কমন রিপোর্ট</title>'+X.rep);w.document.close();setTimeout(()=>w.print(),500);}
 };
 })();
