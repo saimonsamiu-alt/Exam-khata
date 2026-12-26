@@ -14177,7 +14177,9 @@ window.doSmartSearch = async function(){
       ${ordered.map((t, i) => `<div class="exam-item" style="${t.skip ? 'opacity:.6;' : ''}">
         <div class="row-top"><div style="min-width:0;"><b>${t.skip ? '' : ovBn(i + 1) + '. '}${escapeHtml(t.topic)}</b>${t.rank ? ' <span title="ক্রম ঠিক করা আছে">📌</span>' : ''}
           <div class="meta">${NOTES_SUBJECTS[t.subject] ? NOTES_SUBJECTS[t.subject].label : escapeHtml(t.subject || 'অন্যান্য')} · AI: ${ovIc[t.autoLevel]} ${ovLb[t.autoLevel]} · ভুল ${t.bad} / আংশিক ${t.part} / ঠিক ${t.ok}</div>
-          <div class="meta">${when(t)}${t.skip ? '' : ' · ফেরে প্রতি ' + ovBn(OV_IV[t.level]) + ' দিনে'}</div></div>
+          <div class="meta">${when(t)}${t.skip ? '' : ' · ফেরে প্রতি ' + ovBn(OV_IV[t.level]) + ' দিনে'}</div>
+          <div class="meta">📅 শেষ ফল: ${t.ad ? fmtBnDate(t.ad) : (t.bad + t.part + t.ok ? 'তারিখ জানা নেই' : 'এখনো কোনো প্রশ্ন করেনি')}</div>
+          ${t.bad + t.part + t.ok ? `<a class="link-back" onclick="revOvDetail(${i})">🔍 কী ভুল করেছে দেখো</a><div id="ovDet${i}"></div>` : ''}</div></div>
           ${t.skip ? '' : `<div style="display:flex;flex-direction:column;gap:4px;"><button class="btn btn-outline" style="padding:2px 10px;" onclick="revOvMove(${i},-1)">▲</button><button class="btn btn-outline" style="padding:2px 10px;" onclick="revOvMove(${i},1)">▼</button></div>`}</div>
         <select onchange="revOvSet(${i}, this.value)" style="margin:8px 0 0 0;">
           <option value="" ${!t.ov ? 'selected' : ''}>🤖 AI অটো</option>
@@ -14188,6 +14190,22 @@ window.doSmartSearch = async function(){
       ${T.some(t => t.rank) ? `<div class="center" style="margin-top:8px;"><a class="link-back" onclick="revOvResetOrder()">📌 ঠিক-করা ক্রম মুছে AI-র ক্রমে ফেরো</a></div>` : ''}`
       : `<div class="empty-state">এই ছাত্রের এখনো কোনো টপিক নেই (HW/MCQ/অ্যাসাইন করা প্রশ্ন দিলে আসবে)।</div>`;
   }
+  window.revOvDetail = async function(i){
+    const t = (window.__revOvOrd || [])[i], box = document.getElementById('ovDet' + i); if(!t || !box) return;
+    if(box.innerHTML){ box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="hint">লোড হচ্ছে...</div>';
+    const r = await postToScriptRaw('revisionTopicDetail', { tkey:TEACHER_PASSWORD, slug:val('ovStud'), tk:t.tk, subjects:ovCheckedSubs().join(','), fresh:1 });
+    if(!r || r.status !== 'success'){ box.innerHTML = '<div class="hint" style="color:var(--red);">আনা যায়নি। নতুন Code.gs ডিপ্লয় করেছো কি না দেখো।</div>'; return; }
+    const ic = { bad:'❌ ভুল', part:'🟡 আংশিক', ok:'✅ ঠিক' }, ord = { bad:0, part:1, ok:2 };
+    box.innerHTML = r.rows.sort((x, y) => (ord[x.r] - ord[y.r]) || (y.ts - x.ts)).map(x => `<div style="border-top:1px dashed var(--paper-edge);padding:6px 0;font-size:13px;overflow-wrap:anywhere;">
+      <b>${ic[x.r]}</b> · ${x.ts ? fmtBnDate(x.ts) : 'তারিখ জানা নেই'} · ${escapeHtml(x.src)}<div>${escapeHtml(x.q || 'প্রশ্নের লেখা নেই (ছবি হতে পারে)')}</div>
+      ${x.your ? `<div class="meta">ছাত্র: ${escapeHtml(x.your)}</div>` : ''}${x.right ? `<div class="meta">সঠিক: ${escapeHtml(x.right)}</div>` : ''}</div>`).join('') || '<div class="hint">কোনো ফল নেই।</div>';
+  };
+  window.revOvRecount = async function(btn){
+    btn.disabled = true; btn.textContent = 'গোনা হচ্ছে...'; window.__ovFresh = 1;
+    await revOvLoad(ovCheckedSubs());
+    btn.disabled = false; btn.textContent = '🔄 সব আবার নতুন করে গোনো';
+  };
   window.revOvLoad = async function(subsOverride){
     const slug = val('ovStud'), el = document.getElementById('ovList'); if(!slug){ el.innerHTML = ''; return; }
     el.innerHTML = `<div class="hint" style="margin-top:10px;">লোড হচ্ছে...</div>`;
@@ -14205,6 +14223,7 @@ window.doSmartSearch = async function(){
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
         <div style="flex:1;min-width:130px;"><label class="field-label">ছাত্র রোজ গড়ে কত মিনিট পড়ে</label><input type="number" id="ovDaily" value="${dv}" min="5" step="5" oninput="ovDraw()" style="margin-bottom:0;"></div>
         <div style="flex:1;min-width:130px;"><label class="field-label">প্রতি টপিকে গড়ে মিনিট</label><input type="number" id="ovPer" value="${pv}" min="1" step="0.5" oninput="ovDraw()" style="margin-bottom:0;"></div></div>
+      <button class="btn btn-primary" style="margin-top:12px;width:100%;" onclick="revOvRecount(this)">🔄 সব আবার নতুন করে গোনো</button>
       <div id="ovSum"></div><div id="ovChart"></div><div id="ovTopics"></div>`;
     ovDraw(); ovActLoad(slug);
   };
@@ -18893,7 +18912,7 @@ body.dark .trk-fb-saved{background:#3A2F12;color:#F5E6B8;}
     const q = (it.qText || it.qUrl) ? `<details open><summary>❓ প্রশ্ন</summary><div class="trk-q">${escapeHtml(it.qText || '')}${trkPic(it.qUrl, '🖼 প্রশ্নের ছবি')}</div></details>` : '';
     const ans = trkPic(it.url, '📒 ছাত্রের খাতা');
     let pair = ans;   // [v34] ভুল খাতা বামে, আগের সঠিক খাতা ডানে (সরু স্ক্রিনে নিচে নিচে)
-    const refb = (it.ref && it.ref.url && !(pctOf(it) >= 90)) ? trkPic(it.ref.url, '✅ এই টপিকে ছাত্র আগে সঠিক করেছিল (' + bnN(Math.round(it.ref.percent)) + '%) — তার নিজের খাতা, ভুল ধাপটা এখানে ঠিক আছে কি না মিলিয়ে দেখো') : '';
+    const refb = (it.ref && it.ref.url && !(pctOf(it) >= 90)) ? trkPic(it.ref.url, '✅ এই একই ধরনের অঙ্ক ছাত্র আগে সঠিক করেছিল (' + bnN(Math.round(it.ref.percent)) + '%) — তার নিজের খাতা, ভুল ধাপটা এখানে ঠিক আছে কি না মিলিয়ে দেখো') : '';
     if(refb) pair = `<div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start;"><div style="flex:1 1 260px;min-width:0;">${ans}</div><div style="flex:1 1 260px;min-width:0;border:2px solid #BFE3CC;border-radius:12px;padding:0 8px 8px;background:rgba(241,250,244,.6);">${refb}</div></div>`;
     const ai = it.feedback ? `<details><summary>🤖 AI-র মন্তব্য দেখো</summary><div class="trk-ai">${escapeHtml(it.feedback)}</div></details>` : '';
     const rr = it.reviewReq ? `<div class="trk-note" style="color:#7B5A10;">🚩 ছাত্র রিভিউ চেয়েছে${it.reason ? ': ' + escapeHtml(it.reason) : ''}${it.resolved ? ' · ✅ নিষ্পত্তি হয়েছে' : ''}${it.tnote ? '<br>💬 শিক্ষকের উত্তর: ' + escapeHtml(it.tnote) : ''}</div>` : '';
@@ -32429,7 +32448,7 @@ window.PagePicker = PagePicker;
         ${it.explain ? `<details style="margin-top:8px;"><summary><b>💡 AI-র ব্যাখ্যা</b></summary><div style="white-space:pre-wrap;line-height:1.7;background:#F5F9FE;border-radius:10px;padding:10px;margin-top:6px;">${esc(it.explain)}</div></details>` : ''}`;
     }
     const one = a => `<div style="margin-top:8px;padding:10px;border-radius:10px;background:${a.percent >= 90 ? '#F1FAF4' : '#FEF8EC'};">
-        <div class="meta">${esc(a.date)} · 🤖 <b>${bn(a.percent)}%</b></div>${(a.ref && a.ref.url && a.percent < 90) ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;"><div style="flex:1 1 220px;min-width:0;">${img(a.url)}</div><div style="flex:1 1 220px;min-width:0;border:2px solid #BFE3CC;border-radius:10px;padding:6px 8px 8px;margin-top:8px;background:rgba(241,250,244,.6);"><b>✅ এই টপিকে ${state.mnT ? 'ছাত্র' : 'তুমি'} আগে সঠিক করেছিলে (${bn(Math.round(a.ref.percent))}%)</b><div class="meta" style="margin-top:4px;">${state.mnT ? 'ছাত্রের' : 'তোমার'} নিজের খাতা — ভুল ধাপটা এখানে ঠিক করেছিলে কি না মিলিয়ে দেখো:</div>${img(a.ref.url)}</div></div>` : img(a.url)}
+        <div class="meta">${esc(a.date)} · 🤖 <b>${bn(a.percent)}%</b></div>${(a.ref && a.ref.url && a.percent < 90) ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;"><div style="flex:1 1 220px;min-width:0;">${img(a.url)}</div><div style="flex:1 1 220px;min-width:0;border:2px solid #BFE3CC;border-radius:10px;padding:6px 8px 8px;margin-top:8px;background:rgba(241,250,244,.6);"><b>✅ একই ধরনের অঙ্ক ${state.mnT ? 'ছাত্র' : 'তুমি'} আগে সঠিক করেছিলে (${bn(Math.round(a.ref.percent))}%)</b><div class="meta" style="margin-top:4px;">${state.mnT ? 'ছাত্রের' : 'তোমার'} নিজের খাতা — ভুল ধাপটা এখানে ঠিক করেছিলে কি না মিলিয়ে দেখো:</div>${img(a.ref.url)}</div></div>` : img(a.url)}
         ${a.edited ? `<div class="meta" style="margin-top:4px;">🔁 ${a.edited.how === 'teacher' ? 'শিক্ষক মার্ক বদলেছেন' : (a.edited.how === 'ai-s' ? (state.mnT ? 'ছাত্রের অনুরোধে AI আবার চেক করেছে' : 'তোমার অনুরোধে AI আবার চেক করেছে') : 'AI আবার চেক করেছে')} · প্রথমে ${bn(Math.round(a.edited.from))}% → এখন ${bn(Math.round(a.edited.to))}%</div>` : ''}
         ${a.feedback ? `<div style="white-space:pre-wrap;margin-top:6px;font-size:13.5px;">🤖 ${esc(a.feedback)}</div>` : ''}
         ${(a.fkey && a.url && (state.mnT || !a.selfUsed)) ? `<button type="button" class="btn btn-outline" style="margin-top:8px;padding:6px 12px;font-size:12.5px;" data-fk="${encodeURIComponent(a.fkey)}" onclick="mnRecheck(this)">🔁 AI আবার চেক করুক${state.mnT ? '' : ' (একবার)'}</button>` : ''}</div>`;
