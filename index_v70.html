@@ -227,7 +227,7 @@
       var m = String((opts && opts.method) || 'GET').toUpperCase();
       if(m === 'GET'){ var a = (u.match(/[?&]action=([^&]+)/) || [])[1] || ''; return /^(list|get)/.test(a) ? 'g' + hs(u) : null; }
       if(m === 'POST' && opts && typeof opts.body === 'string'){
-        var b = JSON.parse(opts.body); if(!RO_POST.test(String(b.action || ''))) return null;
+        var b = JSON.parse(opts.body); if(b.fresh) return null; if(!RO_POST.test(String(b.action || ''))) return null;
         return 'p' + hs(String(b.stok || '') + '|' + String(b.tkey || '') + '|' + JSON.stringify(b, function(k, v){ return (k === 'stok' || k === 'tkey') ? undefined : v; }));   // টোকেন সংরক্ষণ হয় না, শুধু হ্যাশে মেশে — অন্য ইউজারের ডাটা অন্যজন পাবে না
       }
     }catch(e){}
@@ -14098,6 +14098,7 @@ window.doSmartSearch = async function(){
         <p class="hint">AI ছাত্রের ফল দেখে নিজে স্তর ঠিক করে (🔴দুর্বল ৩ দিনে ফেরে · 🟡মাঝারি ১০ · 🟢সহজ ৩০)। তুমি চাইলে যেকোনো টপিকের স্তর নিজে ঠিক করে দিতে পারো, বা "বাদ" দিলে সেটা আর আসবে না। কিছু না করলে AI-ই চালাবে।</p>
         <label class="field-label">ছাত্র</label>
         <select id="ovStud" onchange="revOvLoad()"><option value="">— বাছো —</option>${studs.map(s => `<option value="${s.slug}">${escapeHtml(s.name)}</option>`).join('')}</select>
+        <button class="btn btn-gold btn-block" style="margin-top:10px;" onclick="if(!document.getElementById('ovStud').value){ toast('আগে ছাত্র বাছো'); return; } window.__ovFresh = 1; revOvLoad()">🔄 হিসাব হালনাগাদ করো</button>
         <div id="ovList"></div></div>
       <div class="center"><a class="link-back" onclick="go('teacherDashboard')">← ফিরে যাও</a></div>${creditFooter()}`;
   }
@@ -14190,7 +14191,9 @@ window.doSmartSearch = async function(){
   window.revOvLoad = async function(subsOverride){
     const slug = val('ovStud'), el = document.getElementById('ovList'); if(!slug){ el.innerHTML = ''; return; }
     el.innerHTML = `<div class="hint" style="margin-top:10px;">লোড হচ্ছে...</div>`;
-    const res = await postToScriptRaw('revisionOverrideList', { slug, subjects:Array.isArray(subsOverride) ? subsOverride.join(',') : '' });
+    const res = await postToScriptRaw('revisionOverrideList', { slug, subjects:Array.isArray(subsOverride) ? subsOverride.join(',') : '', fresh:1 });
+    if(!res || res.status !== 'success'){ el.innerHTML = `<div class="hint" style="color:var(--red);margin-top:10px;">হালনাগাদ হিসাব আনা যায়নি, আবার চাপো।</div>`; return; }
+    if(window.__ovFresh){ window.__ovFresh = 0; toast('হিসাব হালনাগাদ হয়েছে ✅'); }
     window.__revOvT = (res && res.topics) || [];
     window.__revOvStats = (res && res.stats) || { days:0, avg:0 };
     const used = (res && res.used) || [], saved = (res && res.saved) || [];
