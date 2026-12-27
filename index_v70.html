@@ -270,12 +270,13 @@
     var hit = load(k);
     var net = _f(url, opts).then(function(r){ try{ r.clone().text().then(function(tx){ save(k, tx); }); }catch(e){} return r; });
     if(!hit) return net;
+    var WAITMS = /[?&]action=listNotes/.test(String(url && url.url || url)) ? 20000 : WAIT;   // নোটের তালিকায় পুরনো ডাটা তাড়াহুড়ো করে দেখাবে না
     function fromCache(){
       try{ if(!window.__apicToast){ window.__apicToast = 1; if(window.toast) window.toast('নেট ধীর — আগের সেভ করা ডাটা দেখাচ্ছি 📱'); } }catch(e){}
       return new Response(hit.v, { status:200, headers:{ 'Content-Type':'application/json' } });
     }
     return new Promise(function(resolve){
-      var done = false, tm = setTimeout(function(){ if(!done){ done = true; resolve(fromCache()); } }, WAIT);
+      var done = false, tm = setTimeout(function(){ if(!done){ done = true; resolve(fromCache()); } }, WAITMS);
       net.then(function(r){ if(!done){ done = true; clearTimeout(tm); resolve(r); } }, function(){ if(!done){ done = true; clearTimeout(tm); resolve(fromCache()); } });
     });
   };
@@ -4128,6 +4129,28 @@ const MB_KEY = s => 'mistakes_v1_' + s;
 const TS_KEY = s => 'topicstats_v1_' + s;
 function _mbLoad(k, d){ try{ const r = localStorage.getItem(k); return r ? JSON.parse(r) : d; }catch(e){ return d; } }
 function _mbSave(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+// ভুল খাতা: ফোনের জমা + শিটের রিভিশন/পরীক্ষার MCQ ও CQ
+function mbMerge(slug){
+  const mb = Object.assign({}, _mbLoad(MB_KEY(slug), {})), ts = Object.assign({}, _mbLoad(TS_KEY(slug), {}));
+  const fix = _mbLoad('mbfix_' + slug, {}), srv = window.__mbSrv && window.__mbSrv.slug === slug ? window.__mbSrv.items : null;
+  const SJ = { physics:'পদার্থবিজ্ঞান', chemistry:'রসায়ন', mathematics:'গণিত', biology:'জীববিজ্ঞান', ict:'ICT' };
+  const id = m => String(m.text || '').trim() || String(m.imageUrl || m.key);
+  const stat = {}, cq = [];
+  (srv || []).forEach(it => {
+    const at = it.attempts || []; if(!at.length) return;
+    const tag = [SJ[it.subject] || it.subject, it.chapter, it.topic].filter(Boolean).join(' › ');
+    if(it.kind === 'cq'){ if(at[0].percent < 60) cq.push({ text:it.text, imageUrl:it.imageUrl, tag, percent:at[0].percent, feedback:at[0].feedback }); return; }
+    const t = stat[tag.split(' › ').slice(0,2).join(' › ')] || (stat[tag.split(' › ').slice(0,2).join(' › ')] = { right:0, total:0 });
+    at.forEach(a => { t.total++; if(a.ok) t.right++; });
+    if(!(it.correct >= 0) || !(it.options || []).length) return;
+    const me = id(it);
+    Object.keys(mb).forEach(k => { if(id(mb[k]) === me) delete mb[k]; });   // একই প্রশ্ন দুবার না
+    const lastWrong = at.find(a => !a.ok), f = fix['srv:' + it.key];
+    if(!lastWrong || (at.length >= 2 && at[0].ok && at[1].ok) || (f && f.streak >= 2 && f.ts > lastWrong.ts)) return;
+    mb['srv:' + it.key] = { key:'srv:' + it.key, text:it.text, imageUrl:it.imageUrl, options:it.options, correct:it.correct, tag, title:'রিভিশন / পরীক্ষা', wrong:at.filter(a => !a.ok).length, ts:lastWrong.ts };
+  });
+  return { mb, ts:Object.assign(ts, stat), cq };
+}
 function recordExamForMistakes(exam, slug, answers){
   try{
     if(!slug || !exam || !exam.questions || !answers) return;
@@ -4135,6 +4158,11 @@ function recordExamForMistakes(exam, slug, answers){
     exam.questions.forEach((q, i)=>{
       const ok = answers[i] === q.correct;
       const key = q.mkey || (exam.code + '|' + i);
+      if(String(key).indexOf('srv:') === 0){   // শিট থেকে আসা ভুল: অনুশীলনের ফল আলাদা রাখি
+        const fx = _mbLoad('mbfix_' + slug, {});
+        fx[key] = { streak: ok ? ((fx[key] || {}).streak || 0) + 1 : 0, ts:Date.now() };
+        _mbSave('mbfix_' + slug, fx); return;
+      }
       const tag = (q.tag && String(q.tag).trim()) || 'অন্যান্য';
       const statTag = tag.split(' › ').slice(0,2).join(' › ');
       const t = ts[statTag] || (ts[statTag] = { right:0, total:0 });
@@ -4187,13 +4215,23 @@ function renderMistakeBook(){
   const stud = getLoggedStudent();
   const slug = stud ? stud.slug : '';
   if(slug && Date.now() - (window.__mbPulledAt||0) > 60000){ window.__mbPulledAt = Date.now(); fbPullLearning(slug).then(ch=>{ if(ch && state.screen==='mistakeBook') renderMistakeBook(); }); }
-  const mb = Object.values(_mbLoad(MB_KEY(slug), {})).sort((a,b)=> b.ts - a.ts);
-  const ts = _mbLoad(TS_KEY(slug), {});
+  const have = window.__mbSrv && window.__mbSrv.slug === slug;
+  if(slug && (!have || Date.now() - window.__mbSrv.at > 60000) && window.__mbBusy !== slug){
+    window.__mbBusy = slug;
+    const done = items => { window.__mbBusy = null; window.__mbSrv = { slug, at:Date.now(), items: items || (have ? window.__mbSrv.items : []), failed: !items && !have }; if(state.screen === 'mistakeBook') renderMistakeBook(); };
+    postToScriptRaw('revisionMyNote', { slug, fresh:1 }).then(r => done(r && r.status === 'success' ? r.items || [] : null), () => done(null));
+  }
+  const M = mbMerge(slug), ts = M.ts;
+  const mb = Object.values(M.mb).sort((a,b)=> b.ts - a.ts);
+  const loading = slug && !(window.__mbSrv && window.__mbSrv.slug === slug);
+  const note = loading ? '<p class="hint">⏳ রিভিশন আর পরীক্ষার হিসাব আনা হচ্ছে...</p>' : (window.__mbSrv && window.__mbSrv.failed ? '<p class="hint" style="color:var(--red);">❌ সার্ভার থেকে আনা যায়নি, শুধু এই ফোনের জমা দেখাচ্ছে।</p>' : '');
+  const cqHtml = M.cq.length ? `<div class="card"><h3>যে CQ-গুলোতে ৬০%-এর কম (${M.cq.length})</h3>${M.cq.slice(0,30).map(c => `<div class="review-block"><div class="q-text" style="font-size:14px;">${escapeHtml(c.text || '')}</div>${c.imageUrl ? `<img src="${escapeHtml(c.imageUrl)}" style="max-width:100%;">` : ''}<div class="meta">${escapeHtml(c.tag)} · ${c.percent}%</div><div class="hint">${escapeHtml(c.feedback || '')}</div></div>`).join('')}</div>` : '';
   const weak = Object.keys(ts).map(t=> ({ tag:t, right:ts[t].right, total:ts[t].total, pct:Math.round(ts[t].right/ts[t].total*100) })).filter(x=> x.total >= 2).sort((a,b)=> a.pct - b.pct);
   const weakHtml = weak.length ? weak.slice(0,8).map(w=> `<div style="margin-bottom:14px;"><div style="display:flex; justify-content:space-between; font-size:13.5px; font-weight:600;"><span>${escapeHtml(w.tag)}</span><span>${w.right}/${w.total} সঠিক</span></div><div style="height:8px; border-radius:4px; background:#E3E8F1; margin-top:5px;"><div style="width:${w.pct}%; height:8px; border-radius:4px; background:${w.pct>=70?'var(--green)':'var(--gold)'};"></div></div></div>`).join('') : '<p class="hint">কয়েকটা পরীক্ষা দিলে এখানে টপিক অনুযায়ী তোমার অগ্রগতি দেখা যাবে।</p>';
-  const listHtml = mb.length ? mb.slice(0,30).map(m=> `<div class="review-block"><div class="q-text" style="font-size:14px;">${escapeHtml(m.text)}</div><div class="review-ans right">সঠিক উত্তর: ${['ক','খ','গ','ঘ'][m.correct]}) ${escapeHtml(m.options[m.correct])}</div><div class="meta">${escapeHtml(m.tag)} · ${escapeHtml(m.title||'')}</div></div>`).join('') : '<div class="empty-state">এখন কোনো ভুল জমা নেই। দারুণ!</div>';
+  const listHtml = mb.length ? mb.slice(0,30).map(m=> `<div class="review-block"><div class="q-text" style="font-size:14px;">${escapeHtml(m.text)}</div>${m.imageUrl ? `<img src="${escapeHtml(m.imageUrl)}" style="max-width:100%;">` : ''}<div class="review-ans right">সঠিক উত্তর: ${['ক','খ','গ','ঘ'][m.correct]}) ${escapeHtml(m.options[m.correct])}</div><div class="meta">${escapeHtml(m.tag)} · ${escapeHtml(m.title||'')}</div></div>`).join('') : (loading ? '' : '<div class="empty-state">এখন কোনো MCQ ভুল জমা নেই।</div>');
   app.innerHTML = `
-    ${header('আমার ভুল খাতা')}
+        ${header('আমার ভুল খাতা')}
+    ${note}
     <div class="card">
       <h3>টপিক অনুযায়ী অগ্রগতি</h3>
       <p class="hint">হলুদ দাগ মানে ওই টপিকে আরেকটু সময় দিলে ভালো হবে।</p>
@@ -4204,14 +4242,15 @@ function renderMistakeBook(){
       ${mb.length ? '<button class="btn btn-gold btn-block" style="margin-bottom:10px;" onclick="startMistakePractice()">এগুলো নিয়ে অনুশীলন করো</button><p class="hint">কোনো প্রশ্ন পরপর ২বার ঠিক করলে সেটা খাতা থেকে বাদ যাবে।</p>' : ''}
       ${listHtml}
     </div>
+    ${cqHtml}
     <div class="center"><a class="link-back" onclick="go('studentDashboard')">← ড্যাশবোর্ডে ফিরে যাও</a></div>
     ${creditFooter()}`;
 }
 window.startMistakePractice = function(){
   const stud = getLoggedStudent(); if(!stud) return;
-  const mb = Object.values(_mbLoad(MB_KEY(stud.slug), {})).sort((a,b)=> (b.wrong||0) - (a.wrong||0)).slice(0,10);
+  const mb = Object.values(mbMerge(stud.slug).mb).sort((a,b)=> (b.wrong||0) - (a.wrong||0)).slice(0,10);
   if(!mb.length){ toast('এখন কোনো ভুল জমা নেই'); return; }
-  const questions = mb.map(m=> ({ text:m.text, options:m.options, correct:m.correct, tag:m.tag, mkey:m.key }));
+  const questions = mb.map(m=> ({ text:m.text, imageUrl:m.imageUrl, options:m.options, correct:m.correct, tag:m.tag, mkey:m.key }));
   const exam = { code:'__MISTAKES__', title:'আমার ভুল খাতা — অনুশীলন', subject:'practice', timerMode:'total', duration:Math.max(3, questions.length), questions, isPublic:true };
   go('studentExam', { exam, slug:stud.slug, name:stud.name, attemptNumber:1, viaCode:false,
     answers:new Array(questions.length).fill(null), locked:new Array(questions.length).fill(false), startedAt:Date.now(), qIndex:0 });
@@ -12075,10 +12114,12 @@ window.viewNoteSlide = async function(idx){
   const { subject, items } = window.__notesListCtx;
   const n = items[idx];
   let content = n.content;
+  const seq = window.__noteSeq = (window.__noteSeq || 0) + 1, from = state;
   if(String(content).indexOf('DRIVEHTML:') === 0){
     toast('লোড হচ্ছে...');
     const r = await postToScriptRaw('getNoteContent', { id: n.id });
     if(!r || r.status !== 'success'){ toast('নোট লোড হয়নি'); return; }
+    if(seq !== window.__noteSeq || state !== from) return;
     content = r.content;
   }
   go('notesSlideView', { subject, title: n.title, slides: content.split(/\n\s*---\s*\n/), slideIndex: 0 });
@@ -14581,8 +14622,10 @@ window.doSmartSearch = async function(){
 
   // ---- ছাত্র: বিষয় › পত্র › অধ্যায় ----
   renderNotesList = async function(subject){
-    app.innerHTML = `${header('ক্লাস নোট / স্লাইড')}<div class="card center">লোড হচ্ছে...</div>`;
-    const all = await getAllNotes();
+  app.innerHTML = `${header('ক্লাস নোট / স্লাইড')}<div class="card center">লোড হচ্ছে...</div>`;
+  const seq = window.__noteSeq = (window.__noteSeq || 0) + 1;
+  const all = await getAllNotes();
+  if(seq !== window.__noteSeq || state.screen !== 'notesList' || state.subject !== subject) return;   // অন্য পাতায় চলে গেলে পুরনো উত্তর বাদ
     const mine = all.filter(n => n.subject === subject);
     mine.forEach(n => { n._x = noteNorm(n); });
     const papers = PAPERS.filter(p => mine.some(n => n._x.paper === p));
@@ -33563,5 +33606,23 @@ function pdfHelp(){
   add();
 })();
 </script>
+<style>
+/* ভাসমান বাটন: ডানে এক সারি, বামে এক সারি — কেউ কারো উপরে না */
+@media (max-width:768px){
+  body{ padding-bottom:250px; --fab:calc(14px + env(safe-area-inset-bottom,0px)); }
+  body.vk-pv{ --fab:calc(72px + env(safe-area-inset-bottom,0px)); }
+  #logoutFab,#xFab,#voiceFab,#tagFab{ top:auto !important; left:auto !important; right:12px !important; }
+  #homeFab,#uniBack,#tPill{ top:auto !important; right:auto !important; left:12px !important; }
+  #logoutFab{ bottom:var(--fab) !important; }
+  #xFab{ bottom:calc(var(--fab) + 52px) !important; }
+  #voiceFab{ bottom:calc(var(--fab) + 110px) !important; }
+  #tagFab{ bottom:calc(var(--fab) + 170px) !important; }
+  #homeFab{ bottom:var(--fab) !important; }
+  #uniBack{ bottom:calc(var(--fab) + 52px) !important; }
+  #tPill{ bottom:calc(var(--fab) + 104px) !important; }
+}
+body.vk-pv #tagFab, body.vk-pv #logoutFab, body.vk-pv #homeFab{ display:none !important; }
+</style>
+<script>if(window.VKPREVIEW) document.body.classList.add('vk-pv');</script>
 </body>
 </html>
