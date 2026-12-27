@@ -33761,5 +33761,62 @@ body.vk-pv #tagFab, body.vk-pv #logoutFab, body.vk-pv #homeFab{ display:none !im
   setInterval(function(){ try{ b.style.display = (getLoggedTeacher() && state.screen === 'teacherDashboard') ? 'block' : 'none'; }catch(e){} }, 1000);
 })();
 </script>
+<style>.dfx-measure *{transition:none !important;}</style>
+<script>
+/* ===== ডার্ক মোডে রং নিজে থেকে ঠিক করা (নতুন স্ক্রিনেও কাজ করে)। কোনো অংশ বাদ দিতে data-keeplight দিন ===== */
+(function(){
+  var fixed = new Map(), queued = false;
+  var SKIP = 'img,canvas,svg,video,iframe,option,.bubble,[data-keeplight]';
+  function rgb(s){ var m = String(s).match(/[\d.]+/g); return m && /^rgb/.test(s) ? { r:+m[0], g:+m[1], b:+m[2], a:m[3] === undefined ? 1 : +m[3] } : null; }
+  function lum(c){ var f = function(v){ v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); }
+  function tone(c, l){ // একই রঙের আভা রেখে গাঢ় বা হালকা করা
+    var r = c.r / 255, g = c.g / 255, b = c.b / 255, x = Math.max(r, g, b), n = Math.min(r, g, b), d = x - n, h = 0;
+    if(d) h = x === r ? ((g - b) / d + 6) % 6 : x === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    var s = d ? Math.min(d / (1 - Math.abs(x + n - 1) || 1), 0.7) : 0;
+    return 'hsl(' + Math.round(h * 60) + ',' + Math.round(s * 100) + '%,' + l + '%)';
+  }
+  function set(el, prop, val){
+    var list = fixed.get(el) || []; list.push([prop, el.style.getPropertyValue(prop), el.style.getPropertyPriority(prop), val]);
+    fixed.set(el, list); el.style.setProperty(prop, val, 'important');
+  }
+  function restore(){
+    fixed.forEach(function(list, el){ list.forEach(function(x){ if(x[1]) el.style.setProperty(x[0], x[1], x[2]); else el.style.removeProperty(x[0]); }); });
+    fixed.clear();
+  }
+  function behind(el){
+    for(; el && el !== document.body; el = el.parentElement){
+      var s = getComputedStyle(el), c = rgb(s.backgroundColor);
+      if(s.backgroundImage !== 'none') return null;   // ছবি বা গ্রেডিয়েন্টের ওপরের লেখায় হাত দেওয়া হয় না
+      if(c && c.a > 0.5) return c;
+    }
+    return { r:15, g:23, b:42 };
+  }
+  function run(){
+    queued = false;
+    var root = document.documentElement; root.classList.add('dfx-measure');
+    restore();
+    if(document.body.classList.contains('dark')){
+      document.body.querySelectorAll('*').forEach(function(el){
+        if(el.closest(SKIP)) return;
+        var s = getComputedStyle(el); if(s.display === 'none') return;
+        var bg = rgb(s.backgroundColor);
+        if(bg && bg.a > 0.5 && lum(bg) > 0.55) set(el, 'background-color', tone(bg, 17));
+        var light = (s.backgroundImage.match(/rgb[^)]*\)/g) || []).map(rgb);
+        if(light.length && light.every(function(c){ return c.a > 0.5 && lum(c) > 0.55; })){ set(el, 'background-image', 'none'); set(el, 'background-color', '#1E293B'); }
+        var hasText = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || Array.prototype.some.call(el.childNodes, function(n){ return n.nodeType === 3 && n.nodeValue.trim(); });
+        if(!hasText) return;
+        var back = behind(el), fg = rgb(getComputedStyle(el).color);
+        if(back && fg && lum(back) < 0.2 && (lum(fg) + 0.05) / (lum(back) + 0.05) < 4.5) set(el, 'color', tone(fg, 80));
+      });
+    }
+    void document.body.offsetHeight; root.classList.remove('dfx-measure');
+  }
+  function queue(){ if(!queued){ queued = true; requestAnimationFrame(run); } }
+  new MutationObserver(function(ms){
+    if(ms.some(function(m){ return m.type === 'attributes' || Array.prototype.some.call(m.addedNodes, function(n){ return n.nodeType === 1; }); })) queue();
+  }).observe(document.body, { subtree:true, childList:true, attributes:true, attributeFilter:['class', 'open'] });
+  queue();
+})();
+</script>
 </body>
 </html>
