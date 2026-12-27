@@ -33700,5 +33700,66 @@ function pdfHelp(){
 body.vk-pv #tagFab, body.vk-pv #logoutFab, body.vk-pv #homeFab{ display:none !important; }
 </style>
 <script>if(window.VKPREVIEW) document.body.classList.add('vk-pv');</script>
+<script>
+/* ===== পরীক্ষার লাইভ প্রিভিউ ===== */
+(function(){
+  var lastSig = '', lastAt = 0, live = null, timer = null;
+  function post(o){ return fetch(SCRIPT_URL, { method:'POST', body: JSON.stringify(o) }).then(function(r){ return r.json(); }); }
+  function send(d){ post({ action:'livePing', slug:d.slug, data: JSON.stringify(d) }).catch(function(){ lastSig = ''; }); }
+  // ছাত্রের দিক: উত্তর বদলালে ৪ সেকেন্ডে, নইলে ২০ সেকেন্ডে একবার
+  setInterval(function(){
+    try{
+      if(getLoggedTeacher()) return;
+      if(state.screen !== 'studentExam' || !state.exam){
+        if(live && state.screen !== 'examResume'){ live.done = true; send(live); live = null; lastSig = ''; }
+        return;
+      }
+      var qs = state.exam.questions, ans = state.answers || [];
+      live = { slug: state.slug, name: state.name, title: state.exam.title, total: qs.length,
+        at: state.exam.timerMode === 'total' ? -1 : (state.qIndex || 0),
+        qs: qs.map(function(q, i){ var a = ans[i]; return { t: String(q.text || '').slice(0, 120), a: (a === null || a === undefined) ? -1 : a, c: typeof q.correct === 'number' ? q.correct : -1 }; }) };
+      var sig = JSON.stringify(live);
+      if(sig !== lastSig || Date.now() - lastAt > 20000){ lastSig = sig; lastAt = Date.now(); send(live); }
+    }catch(e){}
+  }, 4000);
+
+  // শিক্ষকের দিক
+  var L = ['ক','খ','গ','ঘ','ঙ','চ'];
+  function esc(s){ return escapeHtml(String(s === undefined || s === null ? '' : s)); }
+  function draw(box, list){
+    var open = {}; box.querySelectorAll('details[open]').forEach(function(d){ open[d.dataset.s] = 1; });
+    box.innerHTML = list.length ? list.map(function(s){
+      var qs = s.qs || [], done = 0, ok = 0, known = 0;
+      qs.forEach(function(q){ if(q.a >= 0){ done++; if(q.c >= 0){ known++; if(q.a === q.c) ok++; } } });
+      var st = s.done ? '✅ পরীক্ষা থেকে বের হয়েছে' : (s.ago > 45 ? '⚠️ ' + s.ago + ' সেকেন্ড সাড়া নেই' : '🟢 দিচ্ছে');
+      return '<details class="card" data-s="' + esc(s.slug) + '"' + (open[s.slug] ? ' open' : '') + '><summary><b>' + esc(s.name) + '</b> · ' + esc(s.title) +
+        '<br>' + st + ' · উত্তর ' + done + '/' + esc(s.total) + (known ? ' · ঠিক ' + ok : '') + (s.at >= 0 && !s.done ? ' · এখন ' + (s.at + 1) + ' নং-এ' : '') + '</summary>' +
+        qs.map(function(q, i){ return '<div style="padding:6px 0;border-top:1px dashed #ccc;">' + (i + 1) + '. ' + esc(q.t) + ' — <b>' +
+          (q.a < 0 ? '…' : esc(L[q.a]) + (q.c < 0 ? '' : (q.a === q.c ? ' ✅' : ' ❌ (ঠিক: ' + esc(L[q.c]) + ')'))) + '</b></div>'; }).join('') + '</details>';
+    }).join('') : '<div class="card">এখন কেউ পরীক্ষা দিচ্ছে না।</div>';
+  }
+  function openPanel(){
+    var p = document.createElement('div');
+    p.style.cssText = 'position:fixed;inset:0;z-index:100000;background:var(--bg,#f5f7fb);overflow:auto;padding:16px;';
+    p.innerHTML = '<button class="btn btn-outline">✕ বন্ধ</button><h2>🔴 লাইভ পরীক্ষা</h2><div>আনছি…</div>';
+    document.body.appendChild(p);
+    var box = p.lastChild, busy = false;
+    function load(){
+      if(busy) return; busy = true;
+      post({ action:'liveView', tkey: TEACHER_PASSWORD }).then(function(r){
+        if(r.status === 'success') draw(box, r.list); else box.textContent = 'দেখা যাচ্ছে না। নতুন Code.gs Deploy হয়েছে কিনা দেখো।';
+      }).catch(function(){ box.textContent = 'নেট সমস্যা, আবার চেষ্টা হচ্ছে…'; }).then(function(){ busy = false; });
+    }
+    load(); timer = setInterval(load, 5000);
+    p.firstChild.onclick = function(){ clearInterval(timer); p.remove(); };
+  }
+  var b = document.createElement('button');
+  b.textContent = '🔴 লাইভ পরীক্ষা';
+  b.style.cssText = 'position:fixed;left:12px;top:40%;z-index:9999;border:0;border-radius:24px;padding:10px 14px;background:#B3261E;color:#fff;font-weight:700;display:none;';
+  b.onclick = openPanel;
+  document.body.appendChild(b);
+  setInterval(function(){ try{ b.style.display = (getLoggedTeacher() && state.screen === 'teacherDashboard') ? 'block' : 'none'; }catch(e){} }, 1000);
+})();
+</script>
 </body>
 </html>
