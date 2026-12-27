@@ -32023,7 +32023,9 @@ window.PagePicker = PagePicker;
     const NS = (typeof NOTES_SUBJECTS !== 'undefined') ? NOTES_SUBJECTS : (window.NOTES_SUBJECTS || {});
     const label = (NS[subjectKey] || {}).label || '';
     const r = await sapi('bookIndex', {});
-    if(!host.isConnected || !r || r.status !== 'success' || !(r.files || []).length) return;
+    if(!host.isConnected) return;
+    if(!r || r.status !== 'success'){ host.className = 'card'; host.innerHTML = '<p class="hint" style="color:var(--red);">❌ স্যারের ক্লাস ফাইল আনা যায়নি। একটু পরে আবার খোলো।</p>'; return; }
+    if(!(r.files || []).length) return;
     const files = r.files, tree = buildTree(files);
     const sub = Object.keys(tree.subj).find(s => subjMatch(label, s)); if(!sub) return;
     B.files = files; B.tree = tree; B.subject = sub; B.hits = null; B.q = ''; B.lock = true; B.kind = 'all';
@@ -32133,6 +32135,80 @@ window.PagePicker = PagePicker;
         files:chapters[c][t].map(Fm) })) })) };
   }
   function openRealBook(S, P){ if(!window.VKBook) return say('বই ভিউ লোড হয়নি'); window.VKBook.open(realBookModel(S, P), { onRead:f => openReader(f), onDownload:f => downloadFile(f), onFind:() => abFindOpen() }); }
+
+/* ---- 📕 নোট/স্লাইড + ক্লাস ফাইল একসাথে বই আকারে (শিক্ষক ও ছাত্র) ---- */
+window.openNoteBook = async function(subjectKey, teacher){
+  if(!window.VKBook) return say('বই ভিউ লোড হয়নি');
+  say('বই সাজানো হচ্ছে…');
+  const label = (NOTES_SUBJECTS[subjectKey] || {}).label || subjectKey;
+  let r = null;
+  try{
+    if(teacher){
+      const res = await fetch(SCRIPT_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify({ action:'cfListAssignments', tkey:TEACHER_PASSWORD }) });
+      r = await res.json();
+    } else r = await sapi('bookIndex', {});
+  }catch(e){ r = null; }
+  const notes = (await getAllNotes()).filter(n => n.subject === subjectKey);
+  const ok = r && r.status === 'success';
+  if(!ok) say('ক্লাস ফাইল আনা যায়নি, শুধু নোট দেখাচ্ছি');
+  const files = ((ok && r.files) || []).map(f => {
+    const g = Object.assign({}, f, { hash:f.hash || f.fileHash, title:f.title || f.fileName });
+    if(teacher) g.__tfetch = async () => { const x = await fetch(SCRIPT_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body:JSON.stringify({ action:'cfGetFile', tkey:TEACHER_PASSWORD, fileHash:g.hash }) }); return x.json(); };
+    return g;
+  });
+  const tree = buildTree(files, true), sub = Object.keys(tree.subj).find(s => subjMatch(label, s));
+  const chapters = {};
+  const num = s => { const m = toLatinDigits(String(s)).match(/অধ্যায়\s*[-–:]?\s*0*(\d+)/); return m ? Number(m[1]) : 999; };
+  const chap = (paper, name) => {   // একই পত্রের একই নম্বরের অধ্যায় একসাথে
+    const key = paper + '|' + (num(name) === 999 ? name : num(name));
+    return chapters[key] || (chapters[key] = { paper, name, board:[], exrev:[], topics:{} });
+  };
+  const Fm = f => ({ title:f.title, kind:effKind(f), pg:pgLabel(f), data:f });
+  if(sub) Object.keys(tree.subj[sub]).forEach(P => Object.keys(tree.subj[sub][P]).forEach(C => {
+    const c = chap(P, C), k = sub + '|' + P + '|' + C;
+    (tree.board[k] || []).forEach(f => c.board.push(Fm(f)));
+    (tree.exr[k] || []).forEach(f => c.exrev.push(Fm(f)));
+    Object.keys(tree.subj[sub][P][C]).forEach(t => { const a = tree.subj[sub][P][C][t]; if(a.length) (c.topics[t] = c.topics[t] || []).push(...a.map(Fm)); });
+  }));
+  notes.forEach(n => {
+    const x = window.noteNorm(n), c = chap(x.paper, x.chapter);
+    (c.topics[x.topic] = c.topics[x.topic] || []).push({ title:n.title, kind:'notes', pg:n.type === 'html' ? 'স্লাইড' : 'লিংক', data:{ __note:n } });
+  });
+  const list = Object.values(chapters).sort((a, b) => String(a.paper).localeCompare(String(b.paper), 'bn') || num(a.name) - num(b.name));
+  if(!list.length) return say('এই বিষয়ে এখনো কোনো নোট বা ক্লাস ফাইল নেই');
+  const many = new Set(list.map(c => c.paper)).size > 1;
+  const openNote = n => {
+    if(n.type !== 'html'){ window.open(n.content, '_blank', 'noopener'); return; }
+    const ov = document.querySelector('.vkb-ov'); if(ov) ov.remove();
+    window.__notesListCtx = { subject:subjectKey, items:[n] }; window.viewNoteSlide(0);
+  };
+  window.VKBook.open({ title:label, sub:'ক্লাস নোট ও স্লাইড', owner:teacher ? 'সব ছাত্র' : ((stu() || {}).name || ''),
+    chapters:list.map(c => ({ name:(many ? c.paper + ' · ' : '') + c.name, board:c.board, exrev:c.exrev,
+      topics:Object.keys(c.topics).sort((a, b) => a.localeCompare(b, undefined, { numeric:true })).map(t => ({ name:t, files:c.topics[t] })) })) },
+    { onRead:f => f.__note ? openNote(f.__note) : openReader(f),
+      onDownload:f => f.__note ? say('স্লাইড খুলে সেখান থেকে PDF নামাও') : downloadFile(f) });
+};
+(function(){
+  const SCREENS = { notesManage:true, notesManageSubject:true, notesSubject:false, notesList:false };
+  function add(){
+    if(typeof state === 'undefined' || !(state.screen in SCREENS) || document.getElementById('nbCard')) return;
+    const app = document.getElementById('app'), first = app.querySelector('.card');
+    if(!first || /লোড হচ্ছে/.test(first.textContent.slice(0, 40))) return;
+    const teacher = SCREENS[state.screen];
+    const keys = state.subject && /Subject$|List$/.test(state.screen) && state.screen !== 'notesSubject' ? [state.subject] : Object.keys(NOTES_SUBJECTS);
+    const card = document.createElement('div'); card.className = 'card'; card.id = 'nbCard';
+    card.innerHTML = '<h2>📕 বই আকারে দেখো</h2><p class="hint">নোট, স্লাইড আর ক্লাস ফাইল এক সূচিপত্রে, পাতা ওল্টানো যায়।</p>';
+    keys.forEach(k => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-gold btn-block'; b.style.marginTop = '8px';
+      b.textContent = NOTES_SUBJECTS[k].icon + ' ' + NOTES_SUBJECTS[k].label;
+      b.onclick = async () => { b.disabled = true; try{ await window.openNoteBook(k, teacher); }catch(e){ say('বই খোলা যায়নি, আবার চেষ্টা করো'); } b.disabled = false; };
+      card.appendChild(b);
+    });
+    first.parentNode.insertBefore(card, first);
+  }
+  new MutationObserver(add).observe(document.getElementById('app'), { childList:true, subtree:true });
+  add();
+})();
 
   function drawBook(){
     const body = $('abBody'); if(!body) return; body.textContent = '';
