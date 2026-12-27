@@ -1,6 +1,29 @@
 <!DOCTYPE html>
 <html lang="bn">
 <head>
+<script>
+// [v72] শিক্ষকের "ছাত্র হিসেবে দেখো" — শুধু এই ট্যাবে। আসল ছাত্রের ক্ষেত্রে সার্ভারে কিছু লেখা আটকানো থাকে।
+(function(){
+  let P = null; try{ P = JSON.parse(sessionStorage.getItem('vk_preview') || 'null'); }catch(e){}
+  window.VKPREVIEW = P; if(!P) return;
+  const S = Storage.prototype, g = S.getItem, st = S.setItem, rm = S.removeItem, mem = { tuition_logged_student: JSON.stringify(P.stud) };
+  S.getItem = function(k){ return this === window.localStorage && k in mem ? mem[k] : g.call(this, k); };
+  S.setItem = function(k, v){ if(this === window.localStorage) mem[k] = String(v); else st.call(this, k, v); };
+  S.removeItem = function(k){ if(this === window.localStorage) mem[k] = null; else rm.call(this, k); };
+  if(P.write) return;   // টেস্ট অ্যাকাউন্ট: সব কাজ আসল
+  const READ = /^(get(?!QuestionForBattle)|list|preview)|^(ping|writtenGradeStatus|revisionTaxonomy|revisionMyNote|revisionMyNoteFind|bookIndex|bookFile|bookSearch|revisionCoveredSummary|revisionCollegeMine|revisionQSavedList|planCalendar|planHub|planMissed|planSetToday|revisionAssignList|revisionWeeklyGet|revisionTopicDetail)$/;
+  const real = window.fetch.bind(window);
+  window.fetch = function(url, opt){
+    const u = String((url && url.url) || url), post = opt && String(opt.method || '').toUpperCase() === 'POST';
+    let a = ''; try{ a = post ? JSON.parse(opt.body).action : new URL(u, location.href).searchParams.get('action'); }catch(e){}
+    if((post || a) && !READ.test(a || '')){
+      if(window.toast) setTimeout(() => toast('👁️ প্রিভিউ মোড — কিছু সেভ/জমা হয়নি'), 300);
+      return Promise.resolve(new Response(JSON.stringify({ status:'error', message:'প্রিভিউ মোড — সেভ হয় না' })));
+    }
+    return real(url, opt);
+  };
+})();
+</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
 <title>পরীক্ষার খাতা</title>
@@ -3967,7 +3990,7 @@ function fmtTime(totalSec){ const m = Math.floor(totalSec/60), s = totalSec%60; 
 function _pGet(key){
   let v = null;
   try{ v = localStorage.getItem(key); }catch(e){}
-  if(v) return v;
+  if(v || window.VKPREVIEW) return v;
   try{
     const m = document.cookie.match(new RegExp('(?:^|; )' + key + '=([^;]*)'));
     if(m){
@@ -3980,11 +4003,11 @@ function _pGet(key){
 }
 function _pSet(key, val){
   try{ localStorage.setItem(key, val); }catch(e){}
-  try{ document.cookie = key + '=' + encodeURIComponent(val) + '; max-age=' + (60*60*24*365) + '; path=/; SameSite=Lax'; }catch(e){}
+  if(!window.VKPREVIEW) try{ document.cookie = key + '=' + encodeURIComponent(val) + '; max-age=' + (60*60*24*365) + '; path=/; SameSite=Lax'; }catch(e){}
 }
 function _pDel(key){
   try{ localStorage.removeItem(key); }catch(e){}
-  try{ document.cookie = key + '=; max-age=0; path=/; SameSite=Lax'; }catch(e){}
+  if(!window.VKPREVIEW) try{ document.cookie = key + '=; max-age=0; path=/; SameSite=Lax'; }catch(e){}
 }
 
 function getLoggedStudent(){
@@ -6336,7 +6359,7 @@ const NOTES_SUBJECTS = {
 };
 async function getAllNotes(){
   try{
-    let __sl = ''; try{ const __st = getLoggedStudent(); if(__st && __st.slug && !getLoggedTeacher()) __sl = '&slug=' + encodeURIComponent(__st.slug); }catch(e){}
+    let __sl = ''; try{ const __st = getLoggedStudent(); if(__st && __st.slug && (!getLoggedTeacher() || window.VKPREVIEW)) __sl = '&slug=' + encodeURIComponent(__st.slug); }catch(e){}
     const r = await fetch(`${SCRIPT_URL}?action=listNotes${__sl}`);
     const json = await r.json();
     if(json.status==='success') return json.data;
@@ -14599,7 +14622,8 @@ window.doSmartSearch = async function(){
     app.innerHTML = `${header('ক্লাস নোট / স্লাইড')}<div id="abEmbedBook"></div>
       <div class="card"><h2>${NOTES_SUBJECTS[subject].label}${papers.length > 1 || paper !== OTHER ? ' · ' + escapeHtml(paper) : ''}</h2>
         ${mineHere.length > 4 ? `<input type="text" id="notesSearch" placeholder="🔎 অধ্যায়/টপিক/শিরোনাম খোঁজো" oninput="drawNotesGroups()">` : ''}
-        <div id="notesGroups"></div></div>
+        ${mineHere.some(n => n.type !== 'pdf') ? `<button class="btn btn-gold btn-block" style="margin-bottom:10px;" onclick="notesAllPdf()">📥 সব স্লাইড/নোট একসাথে PDF নামাও</button>` : ''}
+    <div id="notesGroups"></div></div>
       <div class="center"><a class="link-back" onclick="${papers.length > 1 ? `go('notesList',{subject:'${subject}'})` : `go('notesSubject')`}">← ফিরে যাও</a></div>${creditFooter()}`;
     drawNotesGroups();
     if(window.abEmbedBook) abEmbedBook(subject);   // [v20] স্যারের দেওয়া ক্লাস ফাইলের বই
@@ -14648,15 +14672,35 @@ window.doSmartSearch = async function(){
       <style>@page{size:A4;margin:14mm} body{font-family:'Noto Sans Bengali',sans-serif;color:#1F2A44;line-height:1.7;font-size:14px}
       h1.t{font-size:22px;border-bottom:2px solid #1F2A44;padding-bottom:6px;margin:0 0 14px 0}
       section{page-break-after:always;padding-bottom:6px} section:last-child{page-break-after:auto}
-      img{max-width:100%} table{border-collapse:collapse;max-width:100%} td,th{border:1px solid #999;padding:4px 8px}</style></head>
+      button{display:none} .bubble-opt{display:flex;gap:8px} .rev-right{font-weight:700;color:#1b7a43} .rev-wrong{color:#b23b2e} img{max-width:100%} table{border-collapse:collapse;max-width:100%} td,th{border:1px solid #999;padding:4px 8px}</style></head>
       <body><h1 class="t">${escapeHtml(title || '')}</h1>${slides.map(s => `<section>${s}</section>`).join('')}</body></html>`);
     doc.close();
     toast('PDF তৈরি হচ্ছে... প্রিন্ট স্ক্রিনে "Save as PDF" বাছো');
     setTimeout(async function(){
       try{ if(window.renderMathInElement) renderMathInElement(doc.body, { delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}], throwOnError:false }); }catch(e){}
       try{ await Promise.race([doc.fonts.ready, new Promise(r => setTimeout(r, 2500))]); }catch(e){}
-      f.contentWindow.focus(); f.contentWindow.print();
+      try{ await Promise.race([Promise.all([...doc.images].map(i => i.complete ? 1 : new Promise(r => { i.onload = i.onerror = r; }))), new Promise(r => setTimeout(r, 8000))]); }catch(e){}
+      f.contentWindow.focus(); f.contentWindow.print(); pdfHelp();
     }, 900);
+  };
+  // [v71] এই পত্রের সব নোট/স্লাইড একটা PDF বই
+  window.notesAllPdf = async function(){
+    const c = window.__notesListCtx; if(!c) return;
+    const list = c.items.filter(n => n._x.paper === c.paper && n.type !== 'pdf').sort((a, b) => a._x.chNo - b._x.chNo || String(a._x.chapter).localeCompare(String(b._x.chapter)));
+    const out = []; let miss = 0;
+    toast('নোট আনা হচ্ছে... একটু অপেক্ষা করো');
+    for(const n of list){
+      let t = String(n.content || '');
+      if(t.indexOf('DRIVEHTML:') === 0){
+        const r = await postToScriptRaw('getNoteContent', { id: n.id }).catch(() => null);
+        if(!r || r.status !== 'success'){ miss++; continue; }
+        t = String(r.content || '');
+      }
+      out.push(`<h2>${escapeHtml(n._x.chapter || '')} — ${escapeHtml(n.title)}</h2>` + t.split(/\n\s*---\s*\n/).join('<hr>'));
+    }
+    if(!out.length){ toast('কোনো নোট আনা যায়নি'); return; }
+    if(miss) alert(miss + 'টা নোট লোড হয়নি, বাকিগুলো PDF-এ আছে।');
+    slidesPdf(((NOTES_SUBJECTS[c.subject] || {}).label || 'নোট') + ' — ক্লাস নোট', out);
   };
   window.notePdf = async function(idx){
     const c = window.__notesListCtx; if(!c) return;
@@ -19250,7 +19294,8 @@ body.dark .trk-fb-saved{background:#3A2F12;color:#F5E6B8;}
             : `<select style="flex:1;min-width:130px;" onchange="qbF('imp', this.value)"><option value="">সব গুরুত্ব</option>${[4, 3, 2, 1].map(v => `<option value="${v}" ${QB.imp === String(v) ? 'selected' : ''}>${QIMP[v].ic} ${QIMP[v].t}</option>`).join('')}<option value="0" ${QB.imp === '0' ? 'selected' : ''}>— ঠিক হয়নি</option></select>`}
           <select style="flex:1;min-width:100px;" onchange="qbF('year', this.value)"><option value="">সব সাল</option>${yl.map(y => `<option value="${escapeHtml(y)}" ${QB.year === y ? 'selected' : ''}>${escapeHtml(y)} (${bnN(years[y])})</option>`).join('')}</select></div>
         ${isRev ? '' : `<label style="display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px;"><input type="checkbox" style="width:auto;" ${QB.hw ? 'checked' : ''} onchange="qbF('hw', this.checked)"> 📌 HW হিসেবে অ্যাসাইন করা প্রশ্নও দেখাও</label>`}`;
-    const aiCard = isRev ? `<div class="card"><h3>⏳ রিভিউ বাকি প্রশ্ন</h3><p class="hint">এগুলো AI পিডিএফ/স্লাইড থেকে আলাদা করেছে। প্রতিটা প্রশ্ন, MCQ-র অপশন ও <b>সঠিক উত্তর (✅)</b> মিলিয়ে দেখো। ঠিক থাকলে <b>✅ অনুমোদন</b> (প্রশ্নব্যাংকে যোগ হবে, ছাত্ররা দেখবে), ভুল বা অপ্রয়োজনীয় হলে <b>🗑️ মুছো</b>। অনুমোদন না দেওয়া পর্যন্ত এগুলো ছাত্ররা, রিভিশন সেট বা Exam Leak কোথাও আসে না।</p></div>`
+    const untagN = isRev ? QB.items.filter(x => (!QB.chapter || (x.chapter || '__none') === QB.chapter) && qbUntagged(x)).length : 0;
+    const aiCard = isRev ? `<div class="card">${untagN ? `<p class="hint" style="color:#9B6A15;">⚠️ <b>${bnN(untagN)}</b>টা প্রশ্নের অধ্যায়/টপিক ট্যাগ হয়নি।</p><button type="button" class="btn btn-primary btn-block" onclick="qbRetryTags()">🔁 ট্যাগ না হওয়াগুলো আবার চেষ্টা করো</button><div id="qrSt"></div>` : ''}<h3>⏳ রিভিউ বাকি প্রশ্ন</h3><p class="hint">এগুলো AI পিডিএফ/স্লাইড থেকে আলাদা করেছে। প্রতিটা প্রশ্ন, MCQ-র অপশন ও <b>সঠিক উত্তর (✅)</b> মিলিয়ে দেখো। ঠিক থাকলে <b>✅ অনুমোদন</b> (প্রশ্নব্যাংকে যোগ হবে, ছাত্ররা দেখবে), ভুল বা অপ্রয়োজনীয় হলে <b>🗑️ মুছো</b>। অনুমোদন না দেওয়া পর্যন্ত এগুলো ছাত্ররা, রিভিশন সেট বা Exam Leak কোথাও আসে না।</p></div>`
       : `<div class="card"><h3>⚙️ গুরুত্ব ঠিক করো</h3>
         <p class="hint">AI ঠিক করে: বোর্ড/ভর্তি ট্যাগ ও সাল, একই ধরনের প্রশ্ন কতবার এসেছে, ধারণা অধ্যায়ের কেন্দ্রে কিনা। <b>তুমি নিজে যেটা বাছবে সেটা AI কখনো বদলাবে না।</b> রিভিশনে বেশি গুরুত্বপূর্ণ প্রশ্ন আগে আসে।</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;"><button type="button" class="btn btn-primary" style="padding:8px 14px;" onclick="qbAi(false)">🤖 ঠিক হয়নি যেগুলো AI ঠিক করুক${QB.chapter && QB.chapter !== '__none' ? ' (এই অধ্যায়)' : ' (পুরো বিষয়)'}</button><button type="button" class="btn btn-outline" style="padding:8px 14px;" onclick="qbAi(true)">🔄 AI-র দেওয়াগুলো আবার যাচাই</button></div><div id="qbSt"></div></div>`;
@@ -19509,6 +19554,22 @@ body.dark .trk-fb-saved{background:#3A2F12;color:#F5E6B8;}
       n += r.changed || 0;
     }
     QB.sel = new Set(); toast('✅ ' + bnN(n) + 'টা প্রশ্নের ট্যাগ বদলেছে'); renderQBank();
+  };
+  // [v70] রিভিউ বাকি: ট্যাগ না হওয়া প্রশ্ন আবার AI দিয়ে ট্যাগ
+  function qbUntagged(x){ const bad = v => !v || v === '-' || v === 'অশ্রেণিবদ্ধ'; return bad(x.chapter) || bad(x.topic); }
+  window.qbRetryTags = async function(){
+    if(QB.busy) return;
+    QB.busy = true; let done = 0, fail = 0, err = false;
+    for(let n = 0; n < 150; n++){
+      const st = document.getElementById('qrSt');
+      if(st) st.innerHTML = `<p class="hint">🤖 AI ট্যাগ করছে... ${bnN(done)}টা হয়েছে (বন্ধ কোরো না)</p>`;
+      const r = await trkTeacherPost('qbAiRetag', { subject: QB.subject, chapter: QB.chapter || '', mode: 'pending', skip: fail });
+      if(!r || r.status !== 'success'){ err = true; break; }
+      done += r.changed || 0; fail += r.failed || 0; if(!r.left) break;
+    }
+    QB.busy = false;
+    toast(err ? `AI থেমে গেছে — ${bnN(done)}টা হয়েছে, একটু পরে আবার চাপো` : `✅ ${bnN(done)}টা ট্যাগ হয়েছে` + (fail ? ` · ${bnN(fail)}টা এবারও হয়নি` : ''));
+    qbTab('review');
   };
   window.qbRetagAi = async function(all){
     if(QB.busy) return;
@@ -32329,7 +32390,7 @@ window.PagePicker = PagePicker;
     if(!state.mnSj || !d.bySj[state.mnSj]){
       page(`<div class="card"><h2>${KIND === 'mcq' ? '📝' : '📒'} ${TTL}</h2><p class="hint">বিষয় বাছো — প্রশ্ন আর উত্তর বইয়ের মতো সাজানো আছে।</p>${sjs.map((sj, i) => {
         const n = Object.keys(d.bySj[sj]).reduce((a, c) => a + d.bySj[sj][c].length, 0);
-        return `<button class="btn btn-primary btn-block" style="margin-top:8px;text-align:left;" onclick="mnSj(${i})">${esc(sjLabel(sj))} <span class="meta" style="color:#fff;opacity:.8;">(${bn(n)}টা প্রশ্ন)</span></button>`; }).join('')}</div>`, HOME()); return;
+        return `<button class="btn btn-primary btn-block" style="margin-top:8px;text-align:left;" onclick="mnSj(${i})">${esc(sjLabel(sj))} <span class="meta" style="color:#fff;opacity:.8;">(${bn(n)}টা প্রশ্ন)</span></button><button class="btn btn-outline btn-block" style="margin-top:4px;" onclick="mnPdf(${i})">📥 ${esc(sjLabel(sj))} — PDF নামাও</button>`; }).join('')}</div>`, HOME()); return;
     }
     // [v43] বিষয় বাছলে বইয়ের মতো খোলে: প্রচ্ছদ → সূচিপত্র → অধ্যায় → প্রতি প্রশ্নে একটা পাতা
     const sj = state.mnSj, by = d.bySj[sj];
@@ -32405,7 +32466,7 @@ window.PagePicker = PagePicker;
     const studs = (await listStudentsRemote()) || []; window.__mntStuds = studs;
     app.innerHTML = `${header('ছাত্রের মাই নোট')}<div class="card"><h2>📒 ছাত্রের মাই নোট</h2><p class="hint">ছাত্র বাছো — সে যেভাবে দেখে (বিষয় › অধ্যায় › প্রশ্ন, উত্তর, মার্ক, AI মন্তব্য) ঠিক সেভাবে দেখবে।</p>
       <select id="mntSel"><option value="">— ছাত্র বাছো —</option>${studs.map((s, i) => `<option value="${i}">${esc(s.name)} (${esc(s.slug)})</option>`).join('')}</select>
-      <button class="btn btn-gold btn-block" onclick="mntOpen('cq')">📒 মাই নোট (CQ) খোলো</button><button class="btn btn-gold btn-block" style="margin-top:8px;" onclick="mntOpen('mcq')">📝 মাই MCQ নোট খোলো</button></div><div class="center"><a class="link-back" onclick="go('teacherDashboard')">← ফিরে যাও</a></div>${creditFooter()}`;
+      <button class="btn btn-gold btn-block" onclick="mntOpen('cq')">📒 মাই নোট (CQ) খোলো</button><button class="btn btn-gold btn-block" style="margin-top:8px;" onclick="mntOpen('mcq')">📝 মাই MCQ নোট খোলো</button><button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="mntStatus(false)">📊 এই ছাত্রের অবস্থা</button><button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="mntStatus(true)">📊 সব ছাত্রের অবস্থা</button><div id="mntOut" style="margin-top:10px;"></div></div><div class="center"><a class="link-back" onclick="go('teacherDashboard')">← ফিরে যাও</a></div>${creditFooter()}`;
   }
   // [v33] ছাত্র/শিক্ষক: ঐচ্ছিক নোটসহ AI আবার চেক — মার্ক বাড়তেও পারে, কমতেও পারে (ছাত্র প্রতি উত্তরে একবার)
   window.mnRecheck = async function(el){
@@ -32425,6 +32486,37 @@ window.PagePicker = PagePicker;
     }
     toast('✅ ' + bn(r.oldPercent) + '% → ' + bn(r.percent) + '%');
     try{ await mnLoad(true); mnRender(); }catch(e){}
+  };
+  // [v71] মাই নোট PDF (বিষয় › অধ্যায়)
+  window.mnPdf = function(i){
+    const d = window.__mn, sj = window.__mnSj[i]; if(!d || !d.bySj || !d.bySj[sj]) return;
+    const out = Object.keys(d.bySj[sj]).sort((a, b) => a.localeCompare(b, 'bn')).map(c => `<h2>${esc(c)}</h2>` + d.bySj[sj][c].map(it => mnBody(it).replace(/<details/g, '<details open')).join('<hr>'));
+    const who = state.mnT ? (state.mnName || state.mnT) : ((getLoggedStudent() || {}).name || '');
+    slidesPdf((state.mnKind === 'mcq' ? 'মাই MCQ নোট' : 'মাই নোট') + ' — ' + sjLabel(sj) + ' — ' + who, out);
+  };
+  // [v71] শিক্ষক: ছাত্রদের মাই নোট বইয়ের অবস্থা
+  function mnStat(items){
+    const cq = items.filter(x => x.kind === 'cq'), mcq = items.filter(x => x.kind === 'mcq');
+    const best = cq.map(x => Math.max(0, ...(x.attempts || []).map(a => Number(a.percent) || 0)));
+    const ok = mcq.filter(x => { const a = (x.attempts || []).slice().sort((p, q) => (p.ts > q.ts ? 1 : -1)).pop(); return a && a.ok; }).length;
+    return { cq:cq.length, avg:cq.length ? Math.round(best.reduce((a, b) => a + b, 0) / cq.length) : 0, good:best.filter(v => v >= 90).length, weak:best.filter(v => v < 50).length, mcq:mcq.length, ok:ok };
+  }
+  const mnLine = t => `CQ <b>${bn(t.cq)}</b>${t.cq ? ` (গড় ${bn(t.avg)}%, ৯০%+ ${bn(t.good)}টা, ৫০%-এর নিচে ${bn(t.weak)}টা)` : ''} · MCQ <b>${bn(t.mcq)}</b>${t.mcq ? ` (শেষবার ঠিক ${bn(t.ok)}টা)` : ''}`;
+  window.mntStatus = async function(all){
+    const box = document.getElementById('mntOut'); if(!box) return;
+    let list = window.__mntStuds || [];
+    if(!all){ const i = document.getElementById('mntSel').value; if(i === ''){ toast('আগে ছাত্র বাছো'); return; } list = [list[Number(i)]]; }
+    box.innerHTML = '';
+    for(let k = 0; k < list.length; k++){
+      if(!box.isConnected) return;
+      const s = list[k], card = document.createElement('div'); card.className = 'card';
+      card.innerHTML = `<h3>${esc(s.name)}</h3><p class="hint">লোড হচ্ছে...</p>`; box.appendChild(card);
+      const r = await tcall('revisionMyNote', { slug:s.slug }).catch(() => null);
+      if(!r || r.status !== 'success'){ card.innerHTML = `<h3>${esc(s.name)}</h3><p class="hint">লোড হয়নি</p>`; continue; }
+      const items = r.items || [], g = {};
+      items.forEach(x => { const key = sjLabel(x.subject || 'other') + ' › ' + (x.chapter || 'অন্যান্য'); (g[key] = g[key] || []).push(x); });
+      card.innerHTML = `<h3>${esc(s.name)}</h3><p class="hint">${items.length ? mnLine(mnStat(items)) : 'এখনো কিছু জমেনি'}</p>` + (items.length ? `<details ${all ? '' : 'open'}><summary>অধ্যায় অনুযায়ী</summary>${Object.keys(g).sort((a, b) => a.localeCompare(b, 'bn')).map(c => `<div style="margin-top:8px;"><b>${esc(c)}</b><div class="meta">${mnLine(mnStat(g[c]))}</div></div>`).join('')}</details>` : '');
+    }
   };
   window.mntOpen = function(kind){
     const i = (document.getElementById('mntSel') || {}).value; if(i === '' || i == null){ toast('আগে ছাত্র বাছো'); return; }
@@ -33278,6 +33370,53 @@ if(!f)return send({});const m=new Image();m.onload=()=>{const k=Math.min(1,1600/
 async goal(){await call('askXTimeTarget',{minutes:Number($('tGoal').value)*60});await load();}
 };
 setInterval(async()=>{const s=getLoggedTeacher()?null:getLoggedStudent(),k=s?s.slug:'';if(k===who)return;who=k;$('tPill').style.display=$('tBox').style.display='none';if(k&&await load())$('tBox').style.display='block';},2000);
+})();
+</script>
+<script>
+// [v72] PDF কোথায় পাবে
+function pdfHelp(){
+  const old = document.getElementById('pdfHelp'); if(old) old.remove();
+  const d = document.createElement('div'); d.id = 'pdfHelp';
+  d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(5,10,20,.7);display:flex;align-items:center;justify-content:center;padding:16px;';
+  d.innerHTML = `<div style="background:#fff;color:#1b2540;border-radius:14px;max-width:420px;padding:18px;line-height:1.8;max-height:85vh;overflow:auto;">
+    <b>📂 PDF সেভ আর খোলার নিয়ম</b>
+    <p><b>Android:</b> প্রিন্ট পাতায় প্রিন্টার থেকে “Save as PDF” বাছো → PDF বাটন চাপো → Save। পরে <b>Files / My Files</b> অ্যাপ → <b>Downloads</b>-এ গিয়ে ফাইলে চাপো।</p>
+    <p><b>iPhone:</b> প্রিন্ট পাতার প্রিভিউ দুই আঙুলে বড় করো → Share → <b>Save to Files</b>। পরে Files অ্যাপে খোলো।</p>
+    <p><b>কম্পিউটার:</b> “Save as PDF” → Save। পরে Downloads ফোল্ডারে পাবে।</p>
+    <button class="btn btn-primary btn-block" onclick="document.getElementById('pdfHelp').remove()">বুঝেছি</button></div>`;
+  document.body.appendChild(d);
+}
+// [v72] ছাত্র হিসেবে দেখা
+(function(){
+  const P = window.VKPREVIEW;
+  window.vkPvExit = function(){ sessionStorage.removeItem('vk_preview'); location.reload(); };
+  if(P){
+    const b = document.createElement('button'); b.type = 'button'; b.onclick = vkPvExit;
+    b.textContent = '👁️ ' + P.stud.name + (P.write ? ' (টেস্ট: সেভ হবে)' : ' (শুধু দেখা)') + ' — বের হও ✕';
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:9990;background:#B5651D;color:#fff;border:0;border-radius:20px;padding:9px 16px;font-weight:700;max-width:94%;';
+    document.body.appendChild(b);
+    setTimeout(() => go('studentDashboard'), 600);
+    return;
+  }
+  let list = [];
+  async function add(){
+    const app = document.getElementById('app');
+    if(state.screen !== 'teacherDashboard' || document.getElementById('vkPv')) return;
+    const c = document.createElement('div'); c.id = 'vkPv'; c.className = 'card';
+    c.innerHTML = '<h3>👁️ ছাত্র হিসেবে অ্যাপ দেখো</h3><p class="hint">আসল ছাত্র বাছলে শুধু দেখা যাবে, তার অ্যাকাউন্টে কিছু জমা হবে না। রিভিশন/আপলোড পুরো পরীক্ষা করতে নামে “টেস্ট” আছে এমন আলাদা অ্যাকাউন্ট খুলে সেটা বাছো।</p><select id="vkPvSel"><option value="">লোড হচ্ছে...</option></select><button type="button" class="btn btn-gold btn-block" onclick="vkPvStart()">এই ছাত্রের অ্যাপ খোলো</button>';
+    app.appendChild(c);
+    list = (await listStudentsRemote()) || [];
+    const sel = c.querySelector('select'); sel.innerHTML = '<option value="">— ছাত্র বাছো —</option>';
+    list.forEach((x, i) => sel.add(new Option(x.name + ' (' + x.slug + ')', i)));
+  }
+  window.vkPvStart = function(){
+    const v = document.getElementById('vkPvSel').value; if(v === ''){ toast('আগে ছাত্র বাছো'); return; }
+    const stud = list[Number(v)], write = /test|টেস্ট/i.test(stud.name);
+    if(write && !confirm(stud.name + ' — টেস্ট অ্যাকাউন্ট হিসেবে খুলবে, সব কাজ সত্যিই সেভ হবে। খুলব?')) return;
+    sessionStorage.setItem('vk_preview', JSON.stringify({ stud, write })); location.reload();
+  };
+  new MutationObserver(add).observe(document.getElementById('app'), { childList:true });
+  add();
 })();
 </script>
 </body>
