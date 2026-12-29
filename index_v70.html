@@ -33869,17 +33869,42 @@ body.vk-pv #tagFab, body.vk-pv #logoutFab, body.vk-pv #homeFab{ display:none !im
     mcqModeChoose(function(){ _run.apply(null, args); });
   };
 
-  // ডাবল ক্লিক মোড: ০.৭ সেকেন্ডের মধ্যে একই অপশনে দুইবার চাপলে তবেই সিলেক্ট
-  let lastOpt = null, lastAt = 0, passOpt = null;
+  // ডাবল ক্লিক মোড: প্রথম চাপে অপশন দাগানো থাকে, একই অপশনে আবার চাপলে সিলেক্ট (কোনো সময়সীমা নেই)
+  const css = document.createElement('style');
+  css.textContent = '.bubble-opt{touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;}'
+    + '.bubble-opt.armed,body.dark .bubble-opt.armed{box-shadow:inset 0 0 0 2px #D9A441;background:rgba(217,164,65,.18)!important;}'
+    + '.bubble-opt.armed::after{content:"আবার চাপো";margin-left:auto;flex:none;font-size:12px;font-weight:700;color:#B7791F;}';
+  document.head.appendChild(css);
+
+  let armed = '';
   document.addEventListener('click', function(e){
     if(!state || state.screen !== 'studentExam' || getMode() !== 'double') return;
     const opt = e.target.closest && e.target.closest('.bubble-opt');
-    if(!opt || opt.classList.contains('locked')) return;
-    if(e.target.tagName === 'INPUT' && opt === passOpt){ passOpt = null; return; } // label থেকে আসা নিজস্ব click
-    const now = Date.now();
-    if(opt === lastOpt && now - lastAt < 700){ lastOpt = null; passOpt = opt; return; } // দ্বিতীয় চাপ: সিলেক্ট হতে দাও
-    e.preventDefault(); e.stopPropagation();
-    lastOpt = opt; lastAt = now;
+    const input = opt && opt.querySelector('input[type="radio"]');
+    if(!input) return;
+    e.preventDefault(); e.stopPropagation(); // label-এর নিজস্ব সিলেক্ট বন্ধ, নিচে আমরাই করি
+    if(input.disabled || opt.classList.contains('locked')) return;
+
+    const block = opt.closest('.q-block');
+    const opts = Array.from(block.querySelectorAll('.bubble-opt'));
+    const oi = opts.indexOf(opt);
+    const qi = input.name === 'ansq' ? state.qIndex : Number(input.name.slice(3));
+    const k = state.exam.code + ':' + qi + ':' + oi;
+
+    if(armed !== k){
+      document.querySelectorAll('.bubble-opt.armed').forEach(x => x.classList.remove('armed'));
+      opt.classList.add('armed');
+      armed = k;
+      return;
+    }
+    armed = '';
+    // preventDefault রেডিওর টিক ফিরিয়ে দেয়, তাই টিক দেওয়া হয় ক্লিক শেষ হওয়ার পরে
+    opts.forEach(x => { x.classList.remove('armed'); x.classList.add('locked'); });
+    setTimeout(function(){
+      input.checked = true;
+      if(input.name === 'ansq') setAnswerPerQ(oi);
+      else setAnswerTotal(qi, oi);
+    }, 0);
   }, true);
 })();
 </script>
