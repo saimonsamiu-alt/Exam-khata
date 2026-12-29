@@ -12365,14 +12365,14 @@ window.doSmartSearch = async function(){
     try{
       if(!r.__poolSaved){ localStorage.setItem(REV_POOL_KEY(), JSON.stringify(r.pool || {})); r.__poolSaved = true; }
       const o = {}; ['phase', 'slug', 'segs', 'si', 'tog', 'used', 'stats', 'cur', 'started', 'seen', 'follow', 'mx', 'weekly', 'catchup', 'allowed', 'wkLoaded', 'remaining', 'over'].forEach(k => { if(r[k] !== undefined) o[k] = r[k]; });
-      localStorage.setItem(REV_SESS_KEY(), JSON.stringify({ o: o, at: Date.now() }));
+      localStorage.setItem(REV_SESS_KEY(), JSON.stringify({ o: o, at: Date.now(), v: 3 }));
     }catch(e){}
   }
   function revClearSess(){ try{ localStorage.removeItem(REV_SESS_KEY()); localStorage.removeItem(REV_POOL_KEY()); }catch(e){} }
   function revSavedInfo(){
     try{
       const sv = JSON.parse(localStorage.getItem(REV_SESS_KEY()) || 'null'), st = getLoggedStudent();
-      if(sv && sv.o && st && sv.o.slug === st.slug && sv.o.phase === 'item' && localStorage.getItem(REV_POOL_KEY())) return sv.o;
+      if(sv && sv.v === 3 && sv.o && st && sv.o.slug === st.slug && sv.o.phase === 'item' && localStorage.getItem(REV_POOL_KEY())) return sv.o;
     }catch(e){}
     return null;
   }
@@ -12609,11 +12609,19 @@ window.doSmartSearch = async function(){
     toast('সেভ হয়েছে ✅ — সাপ্তাহিক রিভিশনের দিন: ' + WK_DAYS[d]); revRender();
   };
   window.revWkChange = function(){ if(R()){ R().wkEdit = true; revRender(); } };
+  function revTickedSubs(){
+    const all = (R() && R().allowed && R().allowed.length) ? R().allowed : Object.keys(NOTES_SUBJECTS);
+    if(all.some(k => document.getElementById('revS_' + k))) return all.filter(k => (document.getElementById('revS_' + k) || {}).checked);
+    let saved = []; try{ saved = JSON.parse(localStorage.getItem('rev_prefs_v1') || '{}').subs || []; }catch(e){}
+    const both = all.filter(k => saved.indexOf(k) !== -1);
+    return both.length ? both : all.slice();
+  }
   window.revWkStart = async function(){
     const stud = getLoggedStudent(); if(!stud){ go('studentAuth'); return; }
     const left = Math.max(0, wkSecNow() - doneSec());
     if(left < 30){ toast('আজকের ' + wkMinBn() + ' মিনিট পূর্ণ ✅'); revRender(); return; }
-    const subs = (R() && R().allowed && R().allowed.length) ? R().allowed.slice() : Object.keys(NOTES_SUBJECTS);
+    const subs = revTickedSubs();
+    if(!subs.length){ toast('অন্তত একটা বিষয় বাছো'); return; }
     const mcqSec = Math.min(Math.round(left * 0.2), Math.max(0, left - CQ_MIN_SEC));
     window.__rev = { phase:'loading', weekly:true, allowed:subs, wkLoaded:true, slug:stud.slug, segs:[{ subs, sec:left, mcqSec }], si:0, tog:0, used:{}, stats:{ m:0, mc:0, cq:[] } };
     revRender();
@@ -12628,7 +12636,8 @@ window.doSmartSearch = async function(){
     const d = wkDebt(); if(!d || d.leftNow < 60){ toast('সাপ্তাহিক বাকি নেই 🎉'); revRender(); return; }
     const left = Math.max(0, (mode === 'one' ? d.todayTotalSec : d.todayGoalSec) - doneSec());
     if(left < 30){ toast('আজকের লক্ষ্য পূর্ণ ✅'); revRender(); return; }
-    const subs = (R() && R().allowed && R().allowed.length) ? R().allowed.slice() : Object.keys(NOTES_SUBJECTS);
+    const subs = revTickedSubs();
+    if(!subs.length){ toast('অন্তত একটা বিষয় বাছো'); return; }
     const mcqSec = Math.min(Math.round(left * 0.2), Math.max(0, left - CQ_MIN_SEC));
     window.__rev = { phase:'loading', weekly:true, catchup:true, allowed:subs, wkLoaded:true, slug:stud.slug, segs:[{ subs, sec:left, mcqSec }], si:0, tog:0, used:{}, stats:{ m:0, mc:0, cq:[] } };
     revRender();
@@ -12899,8 +12908,7 @@ window.doSmartSearch = async function(){
   function revActions(good){
     const el = document.getElementById('revAct'); if(!el) return;
     el.innerHTML = `<div class="row" style="margin-top:12px;">
-        <button class="btn ${good ? 'btn-outline' : 'btn-gold'}" onclick="revExplain()">💡 বুঝিয়ে দাও</button>
-        <button class="btn btn-outline" onclick="revVariant()">🔁 একই ধরনের নতুন প্রশ্ন</button></div>
+        <button class="btn ${good ? 'btn-outline' : 'btn-gold'}" onclick="revExplain()">💡 বুঝিয়ে দাও</button></div>
       <button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="revAskTeacher()">👨‍🏫 পারলাম না — স্যারকে জানাও</button>
       <button class="btn btn-primary btn-block" style="margin-top:10px;" onclick="revNextBtn()">পরের প্রশ্ন →</button>`;
   }
@@ -12916,14 +12924,15 @@ window.doSmartSearch = async function(){
     renderAllMath(box);
   };
   // [v6] ছাত্র: প্রশ্নের ছবি আর AI-র লেখা না মিললে / ভুল থাকলে স্যারকে পরিবর্তনের অনুরোধ (শুধু শিক্ষকের ব্যাংকের প্রশ্নে)
+  function revCanFlag(it){ return /^(bank:)/.test(String(it.key || '')) || (it.kind === 'mcq' && /^(exam|mcq):/.test(String(it.key || ''))); }
   function revFlagLink(it){
-    if(!it || String(it.key || '').indexOf('bank:') !== 0) return revNrLink(it);
-    return revNrLink(it) + `<a class="link-back" id="revFlagLnk" style="display:block;margin-top:10px;color:#9B6A15;" onclick="revFlag()">${it.flagged ? '✅ স্যারকে জানানো হয়েছে' : '⚠️ ছবির সাথে লেখা মিলছে না / প্রশ্নে ভুল আছে — স্যারকে জানাও'}</a>`;
+    if(!it || !revCanFlag(it)) return revNrLink(it);
+    return revNrLink(it) + `<a class="link-back" id="revFlagLnk" style="display:block;margin-top:10px;color:#9B6A15;" onclick="revFlag()">${it.flagged ? '✅ স্যারকে জানানো হয়েছে' : '⚠️ উত্তর বা প্রশ্নে ভুল আছে — রিপোর্ট করো'}</a>`;
   }
   window.revFlag = async function(){
     const r = R(), it = r && r.cur;
-    if(!it || String(it.key || '').indexOf('bank:') !== 0 || it.flagged) return;
-    const note = prompt('কী মিলছে না? (ঐচ্ছিক — যেমন: ছবিতে অপশন গ-এ অন্য সংখ্যা, লেখায় ভুল)', '');
+    if(!it || !revCanFlag(it) || it.flagged) return;
+    const note = prompt('কী ভুল? (ঐচ্ছিক — যেমন: সঠিক উত্তর গ হবে)', '');
     if(note === null) return;
     const res = await postToScriptRaw('revisionFlagQ', { slug:r.slug, itemKey:it.key, note:String(note).trim() });
     if(res && res.status === 'success'){ it.flagged = true; const l = document.getElementById('revFlagLnk'); if(l) l.textContent = '✅ স্যারকে জানানো হয়েছে'; toast('✅ স্যারকে জানানো হয়েছে — ঠিক করে দেবেন'); }
@@ -19499,7 +19508,7 @@ body.dark .trk-fb-saved{background:#3A2F12;color:#F5E6B8;}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;">
         <button type="button" class="btn btn-primary" style="padding:7px 12px;font-size:13px;" onclick="qfFix(${i})">💾 ঠিক করে সেভ</button>
         <button type="button" class="btn btn-outline" style="padding:7px 12px;font-size:13px;" onclick="qfOk(${i})">✅ ঠিকই আছে</button>
-        <button type="button" class="btn btn-outline" style="padding:7px 12px;font-size:13px;color:var(--red);" onclick="qfDel(${i})">🗑️ প্রশ্নটা মুছো</button></div>
+        ${x.ext ? '' : `<button type="button" class="btn btn-outline" style="padding:7px 12px;font-size:13px;color:var(--red);" onclick="qfDel(${i})">🗑️ প্রশ্নটা মুছো</button>`}</div>
     </div>`;
   }
   function qfDraw(){
