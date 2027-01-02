@@ -4246,6 +4246,14 @@ function renderMistakeBook(){
     <div class="center"><a class="link-back" onclick="go('studentDashboard')">← ড্যাশবোর্ডে ফিরে যাও</a></div>
     ${creditFooter()}`;
 }
+window.fixWrongNow = function(){
+  const stud = getLoggedStudent(), questions = (window.__fixQs || []).map(q => Object.assign({}, q));
+  if(!stud){ go('studentAuth'); return; }
+  if(!questions.length) return;
+  const exam = { code:'__MISTAKES__', title:'ভুল ঠিক করো', subject:'practice', timerMode:'total', duration:Math.max(3, questions.length), questions, isPublic:true };
+  go('studentExam', { exam, slug:stud.slug, name:stud.name, attemptNumber:1, viaCode:false,
+    answers:new Array(questions.length).fill(null), locked:new Array(questions.length).fill(false), startedAt:Date.now(), qIndex:0 });
+};
 window.startMistakePractice = function(){
   const stud = getLoggedStudent(); if(!stud) return;
   const mb = Object.values(mbMerge(stud.slug).mb).sort((a,b)=> (b.wrong||0) - (a.wrong||0)).slice(0,10);
@@ -5619,6 +5627,7 @@ function renderStudentResult(){
     </div>
     <div class="card" style="text-align:start;">${buildAnswerReview(exam, result.answers)}</div>
     <div class="center">
+      ${(window.__fixQs = exam.questions.filter((q,i)=> result.answers[i] !== q.correct)).length ? `<button class="btn btn-primary btn-block" style="margin-bottom:8px;" onclick="fixWrongNow()">✏️ ভুল ${window.__fixQs.length}টা এখনই ঠিক করো</button>` : ''}
       <button class="btn btn-gold" onclick="go('mistakeBook')">আমার ভুল খাতা দেখো</button>
       <button class="btn btn-primary" onclick="go(getLoggedStudent()?'studentDashboard':'landing')">মূল পাতায় যাও</button>
     </div>
@@ -9902,11 +9911,11 @@ async function renderPastExams(){
 
   // one row per exam (best attempt shown); open practice exams are not listed here
   const groups = {};
-  mcq.filter(r=> !r.isPublic).forEach(r=>{ (groups[r.examCode] = groups[r.examCode] || []).push(r); });
+  mcq.forEach(r=>{ (groups[r.examCode] = groups[r.examCode] || []).push(r); });
   const items = Object.keys(groups).map(code=>{
     const list = groups[code].sort((a,b)=> b.submittedAt - a.submittedAt);
     const best = list.reduce((m,r)=> (r.score/r.total > m.score/m.total ? r : m), list[0]);
-    return { kind:'mcq', rawSlugs:uniqArr(list.map(r=> r.rawSlug).filter(Boolean)), code, title:list[0].title, subject:list[0].subject, isTreat:!!list[0].isTreat,
+    return { kind:'mcq', rawSlugs:uniqArr(list.map(r=> r.rawSlug).filter(Boolean)), code, title:list[0].title, subject:list[0].subject, isTreat:!!list[0].isTreat, isPublic:!!list[0].isPublic,
              attempts:list.length, score:best.score, total:best.total,
              pct: best.total ? Math.round((best.score/best.total)*100) : 0, when:list[0].submittedAt };
   });
@@ -9927,7 +9936,8 @@ async function renderPastExams(){
           <h3 style="margin-bottom:4px;">${escapeHtml(it.title)}</h3>
           <div class="meta">
             <span class="q-tag">${it.kind==='written' ? '✍️ Written' : '📝 MCQ'}</span>
-            ${it.isTreat && it.kind==='mcq' ? '<span class="q-tag">🎁 Treat</span>' : ''}
+            ${it.isPublic ? '<span class="q-tag">প্র্যাকটিস</span>' : ''}
+          ${it.isTreat && it.kind==='mcq' ? '<span class="q-tag">🎁 Treat</span>' : ''}
             ${escapeHtml(it.subject||'')} · ${it.when ? new Date(it.when).toLocaleDateString('bn-BD') : ''}
             ${it.attempts>1 ? ` · ${it.attempts}বার দিয়েছো` : ''}
             ${it.kind==='written' && it.answered < it.totalQ ? ` · ${it.answered}/${it.totalQ} প্রশ্ন জমা` : ''}
@@ -9945,7 +9955,7 @@ async function renderPastExams(){
     ${header('Past Exams')}
     <div class="card">
       <h2>📜 আমার আগের পরীক্ষা</h2>
-      <p class="hint">কোড দিয়ে দেওয়া পরীক্ষা ও Written পরীক্ষার নম্বর এখানে থাকে। (প্র্যাকটিস পরীক্ষা এখানে দেখানো হয় না — সেগুলো ড্যাশবোর্ডের "প্র্যাকটিস" অংশে আছে।)</p>
+      <p class="hint">কোড দিয়ে দেওয়া পরীক্ষা ও Written পরীক্ষার নম্বর এখানে থাকে। প্র্যাকটিস পরীক্ষাও এখানে আছে।</p>
       ${items.length ? `<div class="meta" style="margin-bottom:12px;">মোট <b>${items.length}</b>টা পরীক্ষা · গড় <b>${avg}%</b></div>` : ''}
       ${rows || `<div class="empty-state">এখনো কোনো পরীক্ষা দাওনি।<br>শিক্ষকের দেওয়া কোড দিয়ে পরীক্ষা দিলে এখানে নম্বর জমা থাকবে।</div>`}
     </div>
@@ -12588,7 +12598,7 @@ window.doSmartSearch = async function(){
         <label class="field-label">সময় (মিনিট, সর্বনিম্ন ৫) — "আলাদা" হলে প্রতি বিষয়ে এই সময়</label>
         <input type="number" id="revMin" min="5" value="${pmins}">
         <label class="field-label">মোট সময়ের কত % শুরুতে MCQ (বাকিটা CQ) — যেমন ২০ মানে ২৫ মিনিটে ৫ মিনিট MCQ + ২০ মিনিট CQ; ০ দিলে মিশিয়ে আসবে</label>
-        <input type="number" id="revMcq" min="0" max="80" value="${pmcq}">
+        <input type="number" id="revMcq" min="0" max="45" value="${pmcq}">
         <label class="field-label">প্রতিদিনের লক্ষ্য (মিনিট)</label>
         <input type="number" id="revGoal" min="5" value="${goal}">
         </details>
@@ -12656,7 +12666,7 @@ window.doSmartSearch = async function(){
     const goal = Math.max(5, parseInt(document.getElementById('revGoal').value, 10) || mins);
     localStorage.setItem('rev_goal', goal);
     const sep = document.getElementById('revMode').value === 'sep';
-    const mcqPct = Math.min(80, Math.max(0, parseInt((document.getElementById('revMcq') || {}).value, 10) || 0));
+    const mcqPct = Math.min(45, Math.max(0, parseInt((document.getElementById('revMcq') || {}).value, 10) || 0));
     try{ localStorage.setItem('rev_prefs_v1', JSON.stringify({ subs, mode: sep ? 'sep' : 'unified', mins, mcqPct })); }catch(e){} // [NEW] পছন্দ সেভ
     const mcqSec = Math.min(Math.round(mins * 60 * mcqPct / 100), Math.max(0, mins * 60 - CQ_MIN_SEC));   // [NEW] শুরুতে MCQ, বাকিটা CQ — অন্তত ৪ মিনিট CQ-র জন্য রাখা হয়
     const segs = sep ? subs.map(s => ({ subs:[s], sec:mins * 60, mcqSec })) : [{ subs:subs, sec:mins * 60, mcqSec }];
@@ -12782,14 +12792,14 @@ window.doSmartSearch = async function(){
     m.sAll = m.sAll || {};
     if(m.cur){
       const dt = Math.max(10, Math.min(600, (Date.now() - m.cur.at) / 1000));
-      m.all += dt; if(m.cur.t) m.t += dt; if(m.cur.f) m.f = (m.f || 0) + dt;
+      m.all += dt; if(m.cur.s) m.sug = (m.sug || 0) + dt; if(m.cur.q){ m.q = m.q || {}; m.q[m.cur.si] = (m.q[m.cur.si] || 0) + dt; } if(m.cur.t) m.t += dt; if(m.cur.f) m.f = (m.f || 0) + dt;
       if(m.cur.sj) m.sAll[m.cur.sj] = (m.sAll[m.cur.sj] || 0) + dt;
       if(m.cur.ck){ m.chAll[m.cur.ck] = (m.chAll[m.cur.ck] || 0) + dt; if(m.cur.t) m.chT[m.cur.ck] = (m.chT[m.cur.ck] || 0) + dt; }
       m.cur = null;
     }
     return m;
   }
-  function revMixMark(r, it){ if(r.mx) r.mx.cur = { t:!!it.teacher, f:!!it.focus, ck:it.chk || '', at:Date.now(), sj:it.subject || (it.chk ? String(it.chk).split('|')[0] : ((it.amb && it.amb[0]) || '')) }; }
+  function revMixMark(r, it){ if(r.mx) r.mx.cur = { s:!!it.sug, q:it.kind === 'mcq', si:r.si, t:!!it.teacher, f:!!it.focus, ck:it.chk || '', at:Date.now(), sj:it.subject || (it.chk ? String(it.chk).split('|')[0] : ((it.amb && it.amb[0]) || '')) }; }
 
   function revPick(){
     const r = R(); if(r.over) return null;
@@ -12851,7 +12861,12 @@ window.doSmartSearch = async function(){
       : cq
       ? (weak ? ['cqWeak','gen','cqEasy','mcqWeak','mcqEasy'] : ['cqEasy','cqWeak','gen','mcqEasy','mcqWeak'])
       : (weak ? ['mcqWeak','mcqEasy'] : ['mcqEasy','mcqWeak']);
-    for(const gf of ((MIX || FOC) ? [get, rawGet] : [get])) for(const k of order){ const l = gf(k); if(l.length){
+    // [v87] MCQ মোট সময়ের ৪৫%-এর বেশি না; সম্ভাব্য প্রশ্নসেট অন্তত ৫০%, সর্বোচ্চ ৮০%
+  const mcqOver = ((mx.q && mx.q[r.si]) || 0) + 40 > seg.sec * 0.45;
+  const use = mcqOver ? ['cqWeak','cqEasy','gen'] : order;
+  const sf = mx.all ? (mx.sug || 0) / mx.all : 0;
+  const flt = sf < 0.5 ? [l => l.filter(i => i.sug), l => l] : (sf >= 0.8 ? [l => l.filter(i => !i.sug), l => l] : [l => l]);
+  for(const F of flt) for(const gf of ((MIX || FOC) ? [get, rawGet] : [get])) for(const k of use){ const l = F(gf(k)).filter(i => !(mcqOver && i.kind === 'mcq')); if(l.length){
       let it = l[0];
       if(!r.started){                              // দিনের প্রথম প্রশ্ন: সেরা ৫টার মধ্যে র‍্যান্ডম, গতবারেরটা বাদ
         const last = localStorage.getItem('rev_first_last');
@@ -12919,7 +12934,7 @@ window.doSmartSearch = async function(){
       correct:q.correct === undefined ? '' : q.correct, model:q.modelAnswerText || '', pre:(it.kind !== 'mcq' && !it.submitted), slug:R().slug, itemKey:String(it.key || '') }));
     if(res && res.status === 'success') it.__exp = String(res.text || '');   // [v19] স্যারকে জানাতে AI-র ব্যাখ্যাও পাঠানো যাবে
     box.innerHTML = (res && res.status === 'success')
-      ? `<div style="white-space:pre-wrap;line-height:1.7;margin-top:10px;background:#F5F9FE;border-radius:10px;padding:12px;font-size:14px;">${escapeHtml(res.text)}</div>`
+      ? `<div style="white-space:pre-wrap;line-height:1.7;margin-top:10px;background:#F5F9FE;border-radius:10px;padding:12px;font-size:14px;">${escapeHtml(res.text)}</div>${res.fig ? `<img src="${res.fig}" style="max-width:100%;background:#fff;">` : ''}`
       : `<p class="hint" style="color:var(--red);">এখন বোঝাতে পারছি না, একটু পরে আবার চাপো।</p>`;
     renderAllMath(box);
   };
@@ -12991,7 +13006,11 @@ window.doSmartSearch = async function(){
     renderAllMath(app);
   }
 
-  window.revSkip = function(){ revNext(); };
+  window.revSkip = function(){
+  const r = R(), c = r && r.cur;
+  if(c){ const q = c.q || c; postToScriptRaw('revisionSkip', { slug:r.slug, date:todayStr(), itemKey:c.key || '', subject:c.subject || '', topic:c.topic || '', qt:String(q.text || c.text || '') }); }
+  revNext();
+};
 
   // [v43] "এই টপিক ভুলে গেছি / এখনো পড়ানো হয়নি" → শিক্ষকের কাছে নোটিফিকেশন
   function revSqRow(it){   // [v62] 🔖 সেভ করা প্রশ্ন
@@ -13196,7 +13215,7 @@ window.doSmartSearch = async function(){
     box.innerHTML = `<p class="hint">সহজ করে ভাবছি...</p>`;
     const q = j.q || {};
     const res = await postToScriptRaw('revisionExplain', { topic:j.topic || '', text:q.text || '', options:'[]', correct:'', model:q.modelAnswerText || '', pre:false, slug:j.slug, itemKey:String(j.key || '') });
-    if(res && res.status === 'success'){ j.exp = String(res.text || ''); const b2 = document.getElementById('bgEx' + id); if(b2){ b2.innerHTML = bgExpHtml(j.exp); renderAllMath(b2); } }
+    if(res && res.status === 'success'){ j.exp = String(res.text || ''); const b2 = document.getElementById('bgEx' + id); if(b2){ b2.innerHTML = bgExpHtml(j.exp) + (res.fig ? `<img src="${res.fig}" style="max-width:100%;background:#fff;">` : ''); renderAllMath(b2); } }
     else { const b2 = document.getElementById('bgEx' + id); if(b2) b2.innerHTML = `<p class="hint" style="color:var(--red);">এখন বোঝাতে পারছি না, একটু পরে আবার চাপো।</p>`; }
   };
   window.bgAsk = function(id){
@@ -13952,7 +13971,8 @@ window.doSmartSearch = async function(){
     window.__ruStuds = studs;
     const U = window.__ru = window.__ru || { tab:'pdf' };
     app.innerHTML = `${header('রিভিশন আপলোড')}
-      <div class="card"><h2>📥 রিভিশন ম্যাটেরিয়াল — অধ্যায় বেছে আপলোড</h2>
+      <div class="card"><button class="btn" style="width:100%" onclick="pipeOpen()">⚡ এক আপলোডে সব (ট্যাগ → ব্যাংক → গুরুত্ব → রিভিশন)</button></div>
+    <div class="card"><h2>📥 রিভিশন ম্যাটেরিয়াল — অধ্যায় বেছে আপলোড</h2>
         <p class="hint">আগে অধ্যায় বাছো, তারপর PDF / প্রশ্ন / HTML কোড — যেটা খুশি দাও। ওই অধ্যায়ের রিভিশনে এগুলো অগ্রাধিকার পাবে (ডিফল্ট ৮৫% সময়; একাধিক অধ্যায় দিলে সমান ভাগ — অধ্যায় অনুযায়ী % বদলাতে "রিভিশনে শিক্ষকের অংশ" থেকে)।</p>
         ${tax.length ? (window.__revTaxOffline ? `<p class="hint" style="color:var(--muted,#888);">ℹ️ সার্ভার থেকে তালিকা আনা যায়নি, তাই বিল্ট-ইন সিলেবাস দেখানো হচ্ছে।${window.__revTaxErr ? ` <small>(${escapeHtml(window.__revTaxErr)})</small>` : ''}</p>` : '') : `<p class="hint" style="color:var(--red);">অধ্যায়ের তালিকা পাওয়া যায়নি। পদার্থ/রসায়নের জন্য Apps Script প্রজেক্টে <b>SYLLABUS.gs</b> আলাদা ফাইল হিসেবে যোগ করে <b>নতুন ভার্সনে Deploy</b> করো। অন্য বিষয়ের জন্য "বই TOC" থেকে সূচিপত্র ইম্পোর্ট করো।${window.__revTaxErr ? `<br><small>(কারণ: ${escapeHtml(window.__revTaxErr)})</small>` : ''}</p>`}
         <label class="field-label">বিষয়</label><select id="ruSubj" onchange="ruFill('subj')">${subjOpts(U.subj || 'physics')}</select>
@@ -15762,7 +15782,7 @@ window.doSmartSearch = async function(){
       correct:(a.kind === 'mcq' && HR.answered && a.correct !== undefined) ? a.correct : '', model:HR.answered ? (a.model || '') : '', pre:!HR.answered });
     if(res && res.status === 'success') a.__exp = String(res.text || '');
     box.innerHTML = (res && res.status === 'success')
-      ? `<div style="white-space:pre-wrap;line-height:1.7;margin-top:10px;background:#F5F9FE;border-radius:10px;padding:12px;font-size:14px;">${esc(res.text)}</div>`
+      ? `<div style="white-space:pre-wrap;line-height:1.7;margin-top:10px;background:#F5F9FE;border-radius:10px;padding:12px;font-size:14px;">${esc(res.text)}</div>${res.fig ? `<img src="${res.fig}" style="max-width:100%;background:#fff;">` : ''}`
       : `<p class="hint" style="color:var(--red);">এখন বোঝাতে পারছি না, একটু পরে আবার চাপো।</p>`;
     renderAllMath(box);
   };
@@ -15839,7 +15859,7 @@ window.doSmartSearch = async function(){
     const res = await postToScriptRaw('revisionExplain', { topic:hrTopic(a), text:q.text || '', options:JSON.stringify(V.kind === 'mcq' ? (q.options || []) : []),
       correct:(V.kind === 'mcq' && V.answered) ? q.correct : '', model:V.answered ? (q.modelAnswerText || '') : '', pre:!V.answered });
     box.innerHTML = (res && res.status === 'success')
-      ? `<div style="white-space:pre-wrap;line-height:1.7;margin-top:10px;background:#F5F9FE;border-radius:10px;padding:12px;font-size:14px;">${esc(res.text)}</div>`
+      ? `<div style="white-space:pre-wrap;line-height:1.7;margin-top:10px;background:#F5F9FE;border-radius:10px;padding:12px;font-size:14px;">${esc(res.text)}</div>${res.fig ? `<img src="${res.fig}" style="max-width:100%;background:#fff;">` : ''}`
       : `<p class="hint" style="color:var(--red);">এখন বোঝাতে পারছি না, একটু পরে আবার চাপো।</p>`;
     renderAllMath(box);
   };
@@ -18435,6 +18455,7 @@ window.impBkSave = async function(){
     card.className = 'card'; card.id = 'dashGroups';
     const top = document.createElement('div'); top.className = 'dg-top';
     if(primary){ const pb = proxy(primary, 'btn-primary'); pb.textContent = '+ নতুন পরীক্ষা'; top.appendChild(pb); }
+    { const pp = document.createElement('button'); pp.className = 'btn btn-primary'; pp.textContent = '⚡ এক আপলোডে সব'; pp.style.gridColumn = '1 / -1'; pp.onclick = () => window.pipeOpen(); top.appendChild(pp); }
     const tg = document.createElement('button'); tg.type = 'button'; tg.className = 'btn btn-gold btn-block';
     tg.textContent = '🏷️ ট্যাগ সেন্টার'; tg.onclick = () => go('tagCenter'); top.appendChild(tg);
     card.appendChild(top);
@@ -19070,8 +19091,9 @@ body.dark .trk-fb-saved{background:#3A2F12;color:#F5E6B8;}
         <div style="margin-top:10px;"><button type="button" class="btn btn-outline" style="padding:7px 14px; font-size:13px;" onclick="trkGiftOpen()">🎁 শেয়ার উপহার দাও</button><div id="trkGiftBox" style="display:none;"></div></div>
         <div class="trk-seg"><button type="button" class="${view === 'date' ? 'on' : ''}" onclick="trkSetView('date')">📅 তারিখ অনুযায়ী</button><button type="button" class="${view === 'group' ? 'on' : ''}" onclick="trkSetView('group')">🗂 অধ্যায়/প্রশ্ন অনুযায়ী</button></div>
       </div>
-      ${body}
-      <div class="center"><a class="link-back" onclick="go('teacherTracker')">← সব ছাত্রের তালিকায় ফিরে যাও</a></div>
+        ${(r.skips && r.skips.length) ? `<div class="card"><details><summary><b>⏭️ স্কিপ করা প্রশ্ন (${bnN(r.skips.length)})</b></summary>${r.skips.map(s => `<div class="review-block"><div class="meta">${escapeHtml(s.date)} · ${escapeHtml(s.subject)} · ${escapeHtml(s.topic)}</div><div class="q-text" style="font-size:13.5px;">${escapeHtml(s.text)}</div></div>`).join('')}</details></div>` : ''}
+  ${body}
+  <div class="center"><a class="link-back" onclick="go('teacherTracker')">← সব ছাত্রের তালিকায় ফিরে যাও</a></div>
       ${creditFooter()}`;
   }
   window.renderTeacherTrackerStudent = async function(slug, name, kind){
@@ -33869,42 +33891,17 @@ body.vk-pv #tagFab, body.vk-pv #logoutFab, body.vk-pv #homeFab{ display:none !im
     mcqModeChoose(function(){ _run.apply(null, args); });
   };
 
-  // ডাবল ক্লিক মোড: প্রথম চাপে অপশন দাগানো থাকে, একই অপশনে আবার চাপলে সিলেক্ট (কোনো সময়সীমা নেই)
-  const css = document.createElement('style');
-  css.textContent = '.bubble-opt{touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;}'
-    + '.bubble-opt.armed,body.dark .bubble-opt.armed{box-shadow:inset 0 0 0 2px #D9A441;background:rgba(217,164,65,.18)!important;}'
-    + '.bubble-opt.armed::after{content:"আবার চাপো";margin-left:auto;flex:none;font-size:12px;font-weight:700;color:#B7791F;}';
-  document.head.appendChild(css);
-
-  let armed = '';
+  // ডাবল ক্লিক মোড: ০.৭ সেকেন্ডের মধ্যে একই অপশনে দুইবার চাপলে তবেই সিলেক্ট
+  let lastOpt = null, lastAt = 0, passOpt = null;
   document.addEventListener('click', function(e){
     if(!state || state.screen !== 'studentExam' || getMode() !== 'double') return;
     const opt = e.target.closest && e.target.closest('.bubble-opt');
-    const input = opt && opt.querySelector('input[type="radio"]');
-    if(!input) return;
-    e.preventDefault(); e.stopPropagation(); // label-এর নিজস্ব সিলেক্ট বন্ধ, নিচে আমরাই করি
-    if(input.disabled || opt.classList.contains('locked')) return;
-
-    const block = opt.closest('.q-block');
-    const opts = Array.from(block.querySelectorAll('.bubble-opt'));
-    const oi = opts.indexOf(opt);
-    const qi = input.name === 'ansq' ? state.qIndex : Number(input.name.slice(3));
-    const k = state.exam.code + ':' + qi + ':' + oi;
-
-    if(armed !== k){
-      document.querySelectorAll('.bubble-opt.armed').forEach(x => x.classList.remove('armed'));
-      opt.classList.add('armed');
-      armed = k;
-      return;
-    }
-    armed = '';
-    // preventDefault রেডিওর টিক ফিরিয়ে দেয়, তাই টিক দেওয়া হয় ক্লিক শেষ হওয়ার পরে
-    opts.forEach(x => { x.classList.remove('armed'); x.classList.add('locked'); });
-    setTimeout(function(){
-      input.checked = true;
-      if(input.name === 'ansq') setAnswerPerQ(oi);
-      else setAnswerTotal(qi, oi);
-    }, 0);
+    if(!opt || opt.classList.contains('locked')) return;
+    if(e.target.tagName === 'INPUT' && opt === passOpt){ passOpt = null; return; } // label থেকে আসা নিজস্ব click
+    const now = Date.now();
+    if(opt === lastOpt && now - lastAt < 700){ lastOpt = null; passOpt = opt; return; } // দ্বিতীয় চাপ: সিলেক্ট হতে দাও
+    e.preventDefault(); e.stopPropagation();
+    lastOpt = opt; lastAt = now;
   }, true);
 })();
 </script>
@@ -33938,6 +33935,144 @@ body.dark #timerChip{ background:rgba(15,23,42,.35) !important; color:#F8FAFC !i
     bar.style.width = (100*left/total) + '%';
     bar.style.background = warn ? '#C0392B' : (left <= total/2 ? '#D9A441' : '#16A34A');
   };
+})();
+</script>
+<script>
+/* [v88] এক-আপলোড পাইপলাইন: PDF → ট্যাগ → প্রশ্ন ব্যাংক → গুরুত্ব → রিভিশন */
+(function(){
+  const post = async (a, p) => {
+    try{ return await postToScriptRaw(a, Object.assign({ tkey:TEACHER_PASSWORD }, p)); }
+    catch(e){ return { status:'error', message:'network' }; }
+  };
+  const ok = r => r && r.status === 'success';
+  const el = id => document.getElementById(id);
+  const read64 = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.onerror = rej; r.readAsDataURL(f); });
+  const pdfjs = () => window.pdfjsLib ? Promise.resolve() : new Promise((res, rej) => {
+    const s = document.createElement('script'), u = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    s.src = u + 'pdf.min.js'; s.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = u + 'pdf.worker.min.js'; res(); }; s.onerror = rej;
+    document.head.appendChild(s);
+  });
+  let studs = [], busy = false;
+  window.addEventListener('beforeunload', e => { if(busy){ e.preventDefault(); e.returnValue = ''; } });
+
+  window.pipeOpen = async function(){
+    if(el('pipeBox')) return;
+    const subj = (el('ruSubj') || {}).innerHTML || Object.entries({ physics:'পদার্থবিজ্ঞান', chemistry:'রসায়ন', mathematics:'গণিত', biology:'জীববিজ্ঞান', ict:'ICT' }).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    const d = document.createElement('div'); d.id = 'pipeBox';
+    d.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.6);overflow:auto;padding:12px;';
+    d.innerHTML = `<div class="card" style="max-width:520px;margin:20px auto;">
+      <h2>⚡ এক আপলোডে সব</h2>
+      <p class="hint">PDF দাও। ট্যাগ, প্রশ্ন ব্যাংক, গুরুত্ব আর রিভিশন নিজে থেকে হবে। শেষ না হওয়া পর্যন্ত পেজ বন্ধ কোরো না।</p>
+      <label class="field-label">বিষয়</label><select id="ppSubj">${subj}</select>
+      <label class="field-label">কোন ছাত্রদের পড়িয়েছ</label><div id="ppStu">লোড হচ্ছে…</div>
+      <label class="field-label">PDF</label><input type="file" id="ppFile" accept="application/pdf" multiple>
+      <button class="btn" id="ppGo" style="margin-top:12px;width:100%;">শুরু করো</button>
+      <button class="btn btn-outline" id="ppClose" style="margin-top:6px;width:100%;">বন্ধ</button>
+      <button class="btn btn-gold" id="ppEx" style="margin-top:12px;width:100%;">⬇️ সমাধান বাকি প্রশ্ন এক্সপোর্ট (৩০টা করে ফাইল)</button>
+      <label class="field-label">সমাধান ফাইল (JSON) আপলোড</label><input type="file" id="ppSol" accept=".json" multiple>
+      <div id="ppLog" class="hint" style="margin-top:10px;white-space:pre-line;"></div></div>`;
+    document.body.appendChild(d);
+    el('ppClose').onclick = () => { if(!busy) d.remove(); };
+    el('ppGo').onclick = run;
+    el('ppEx').onclick = async () => {
+      const r = await post('solExport', {}); if(!ok(r)) return alert('এক্সপোর্ট হয়নি');
+      if(!r.questions.length) return alert('সমাধান বাকি কোনো প্রশ্ন নেই');
+      const guide = 'প্রতিটা প্রশ্ন সমাধান করে শুধু একটা JSON array ফাইল দাও: [{"id":"(হুবহু)","answer":"A/B/C/D (mcq, options-এর ক্রম অনুযায়ী)","solution":"ধাপে ধাপে বাংলা ব্যাখ্যা, অপশনের অক্ষর উল্লেখ না করে","svg":"দরকার হলে সাদা ব্যাকগ্রাউন্ডের <svg> চিত্র, নইলে খালি"}]। cq হলে answer লাগবে না; solution-এ ক, খ, গ, ঘ সব অংশের পূর্ণ সমাধান দাও। text-এ প্রশ্ন সম্পূর্ণ থাকলে image লিংক থাকলেও সমাধান করো। চিত্রের তথ্য ছাড়া সমাধান অসম্ভব হলে অনুমান না করে ছবি চাও।';
+      for(let i = 0; i < r.questions.length; i += 30){
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify({ instructions:guide, questions:r.questions.slice(i, i + 30) }, null, 1)], { type:'application/json' }));
+        a.download = 'questions_' + (i / 30 + 1) + '.json'; a.click(); await new Promise(z => setTimeout(z, 400));
+      }
+    };
+    el('ppSol').onchange = async () => {
+      for(const f of el('ppSol').files){
+        let items; try{ items = JSON.parse((await f.text()).replace(/```json|```/g, '').trim()); }catch(e){ alert(f.name + ': JSON পড়া যায়নি'); continue; }
+        const payload = { items:JSON.stringify(items.questions || items) };
+        let r = await post('solImport', payload); if(!ok(r)){ alert(f.name + ': সেভ হয়নি'); continue; }
+        el('ppLog').textContent += `${f.name}: সেভ ${r.saved}, ভুল ফরম্যাট ${r.bad}, মেলেনি ${r.missing}, উত্তরে অমিল ${r.conflicts.length}\n`;
+        r.conflicts.forEach(c => el('ppLog').textContent += `• ${c.q}… আগে ${c.old}, ফাইলে ${c.now}\n`);
+        if(r.conflicts.length && confirm('অমিলগুলো যাচাই করে দেখো। ফাইলের উত্তরই বসাব?')) await post('solImport', Object.assign({ force:'1' }, payload));
+      }
+      el('ppSol').value = '';
+    };
+    try{ studs = await listStudentsRemote(); }catch(e){ studs = []; }
+    const box = el('ppStu'); if(!box) return; box.textContent = '';
+    studs.forEach((s, i) => {
+      const l = document.createElement('label'); l.style.display = 'block';
+      const c = document.createElement('input'); c.type = 'checkbox'; c.checked = true; c.value = i; c.className = 'pp-s';
+      l.append(c, ' ' + s.name); box.appendChild(l);
+    });
+  };
+
+  async function run(){
+    const files = Array.from(el('ppFile').files), subject = el('ppSubj').value;
+    const who = Array.from(document.querySelectorAll('.pp-s:checked')).map(c => studs[c.value]);
+    if(busy) return;
+    if(!files.length || !who.length) return alert('PDF আর অন্তত একজন ছাত্র বাছো');
+    busy = true; el('ppGo').disabled = true; el('ppLog').textContent = '';
+    const log = t => { el('ppLog').textContent += t + '\n'; };
+    const subjects = new Set();
+    for(const f of files){
+      try{
+        log(`\n📄 ${f.name}\n১/৪ ফাইল ট্যাগ হচ্ছে…`);
+        const up = await post('cfUpload', { fileName:f.name, mimeType:'application/pdf', base64:await read64(f), chapterId:null, studentNames:who.map(s => s.name), kind:'' });
+        if(!ok(up)){ log('❌ আপলোড হয়নি: ' + ((up && up.message) || '')); continue; }
+        if(up.duplicate && !confirm(`"${f.name}" আগে আপলোড হয়েছে। আবার প্রশ্ন তুললে ব্যাংকে ডাবল হতে পারে। চালাব?`)){ log('⏭️ বাদ দিলাম'); continue; }
+        if(up.fileStatus !== 'TAGGED') log('⚠️ ফাইল ট্যাগ হয়নি। "ক্লাস ফাইল" পেজে নিজে ট্যাগ দাও।');
+
+        await pdfjs();
+        const doc = await pdfjsLib.getDocument({ data:await f.arrayBuffer() }).promise;
+        let qs = [], failed = [];
+        for(let n = 1; n <= doc.numPages; n++){
+          log(`২/৪ প্রশ্ন তোলা হচ্ছে: পাতা ${n}/${doc.numPages}`);
+          const pg = await doc.getPage(n), v0 = pg.getViewport({ scale:1 });
+          const v = pg.getViewport({ scale:1400 / Math.max(v0.width, v0.height) }), cv = document.createElement('canvas');
+          cv.width = v.width; cv.height = v.height;
+          await pg.render({ canvasContext:cv.getContext('2d'), viewport:v }).promise;
+          const req = { kind:'auto', base64:cv.toDataURL('image/jpeg', 0.75).split(',')[1], mimeType:'image/jpeg' };
+          let r = await post('bulkExtract', req);
+          if(!ok(r) && r && r.message !== 'nothing_found') r = await post('bulkExtract', req);
+          if(ok(r)) r.questions.forEach(q => qs.push(Object.assign({}, q, { board:q.tag || '', imageUrl:(q.kind === 'cq' || q.needsImage) ? r.imageUrl : '' })));
+          else if(!r || r.message !== 'nothing_found') failed.push(n);
+        }
+        if(failed.length) log('⚠️ পড়া যায়নি, পাতা: ' + failed.join(', '));
+        let waiting = 0;
+        qs.forEach(q => { if(q.kind === 'mcq' && (q.correct === null || q.correct === undefined)){ q.needAns = true; waiting++; } });
+        if(waiting) log(`ℹ️ ${waiting}টা MCQ-র উত্তর নেই। সমাধান ফাইল আপলোড করলে চালু হবে।`);
+        if(!qs.length){ log('ℹ️ ব্যাংকে তোলার মতো প্রশ্ন নেই।'); continue; }
+
+        log(`৩/৪ ${qs.length}টা প্রশ্ন ট্যাগ ও সেভ হচ্ছে…`);
+        let saved = 0, lost = 0;
+        for(let i = 0; i < qs.length; i += 15){
+          const part = qs.slice(i, i + 15);
+          const tag = async list => {
+            const t = await post('bulkTag', { subject, known:'[]', items:JSON.stringify(list.map(q => ({ text:q.text + (q.options ? ' ; ' + q.options.join(' ; ') : ''), subject }))) });
+            return list.map((q, j) => { const g = ok(t) && t.tags[j]; return g && g.chapter && g.topic ? Object.assign({}, q, { subject:g.subject, chapter:g.chapter, topic:g.topic, subtopic:(g.subs || [])[0] || '' }) : null; });
+          };
+          const got = await tag(part);
+          for(let j = 0; j < part.length; j++) for(let n = 0; n < 2 && !got[j]; n++) got[j] = (await tag([part[j]]))[0];
+          const items = got.filter(Boolean);
+          if(items.length < part.length) log(`⚠️ ${part.length - items.length}টার ট্যাগ হয়নি, তাই সেভ করিনি। এই PDF আবার চালাতে হতে পারে।`);
+          lost += part.length - items.length;
+          if(!items.length) continue;
+          const s = await post('bulkSave', { batch:'p' + Date.now() + '_' + i, items:JSON.stringify(items), dest:'rev', forSlug:who.length === 1 ? who[0].slug : '', imp:'ai' });
+          if(ok(s)){ saved += s.saved; lost += s.skipped; items.forEach(x => subjects.add(x.subject)); }
+          else lost += items.length;
+        }
+        log(`✅ ব্যাংকে গেছে ${saved}টা` + (lost ? `, যায়নি ${lost}টা` : ''));
+      }catch(e){ log('❌ থেমে গেছে: ' + e.message); }
+    }
+    for(const s of subjects){
+      log('৪/৪ গুরুত্ব বসছে…');
+      for(let k = 0; k < 20; k++){
+        const r = await post('qbAiRun', { subject:s });
+        if(!ok(r)){ log('⚠️ গুরুত্ব বাকি আছে। প্রশ্ন ব্যাংক থেকে AI গুরুত্ব চালাও।'); break; }
+        if(!r.left || !r.rated) break;
+      }
+    }
+    log('\n🎉 শেষ। প্রশ্নগুলো রিভিশনে আসবে।');
+    busy = false; el('ppGo').disabled = false; el('ppFile').value = '';
+  }
 })();
 </script>
 </body>
