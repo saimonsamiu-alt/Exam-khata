@@ -19335,7 +19335,8 @@ body.dark .trk-fb-saved{background:#3A2F12;color:#F5E6B8;}
     if(!QB.subject){
       const sjs = [...new Set(Object.keys(QB.counts).concat(Object.keys(QB.pend)))].sort((a, b) => ((QB.counts[b] || 0) + (QB.pend[b] || 0)) - ((QB.counts[a] || 0) + (QB.pend[a] || 0))), tot = sjs.reduce((a, k) => a + (QB.counts[k] || 0), 0);
       app.innerHTML = `${header('প্রশ্নব্যাংক')}
-        <div class="card"><h2>🗃️ প্রশ্নব্যাংক</h2><p class="hint">অ্যাপে অনুমোদিত মোট <b>${bnN(tot)}</b>টা প্রশ্ন। বিষয়ে ঢুকলে <b>MCQ</b> আর <b>CQ</b> আলাদা ট্যাবে, অধ্যায়, সাল ও গুরুত্ব অনুযায়ী দেখতে, যোগ করতে বা মুছতে পারবে।</p></div>
+        <div class="card" id="solPanel"></div>
+    <div class="card"><h2>🗃️ প্রশ্নব্যাংক</h2><p class="hint">অ্যাপে অনুমোদিত মোট <b>${bnN(tot)}</b>টা প্রশ্ন। বিষয়ে ঢুকলে <b>MCQ</b> আর <b>CQ</b> আলাদা ট্যাবে, অধ্যায়, সাল ও গুরুত্ব অনুযায়ী দেখতে, যোগ করতে বা মুছতে পারবে।</p></div>
         ${qbShortCard()}${qbFeedCard()}${qbExamCard()}${qbPgCard()}${qbFlagCard()}
         <div class="card"><h3>📁 বিষয় অনুযায়ী</h3>${sjs.map(sj => `<button class="btn btn-outline btn-block" style="margin:6px 0;display:flex;justify-content:space-between;gap:8px;" onclick="qbOpen('${escapeHtml(sj)}')"><span>${qbSj(sj)}</span><span><b>${bnN(QB.counts[sj] || 0)}</b>${QB.pend[sj] ? ` <span style="color:#C98A12;font-size:12px;">· ⏳ ${bnN(QB.pend[sj])} রিভিউ বাকি</span>` : ''}</span></button>`).join('') || '<div class="empty-state">এখনো কোনো প্রশ্ন নেই।</div>'}</div>
         <div class="center"><a class="link-back" onclick="go('teacherDashboard')">← শিক্ষক প্যানেলে ফিরে যাও</a></div>${creditFooter()}`;
@@ -33955,6 +33956,46 @@ body.dark #timerChip{ background:rgba(15,23,42,.35) !important; color:#F8FAFC !i
   let studs = [], busy = false;
   window.addEventListener('beforeunload', e => { if(busy){ e.preventDefault(); e.returnValue = ''; } });
 
+
+  /* প্রশ্নভান্ডারের সমাধান প্যানেল */
+  async function solPanel(box){
+    box.innerHTML = `<h2>🧠 সমাধান</h2><div class="sp-st hint">গোনা হচ্ছে…</div>
+      <button class="btn btn-gold sp-ex" style="width:100%;margin-top:8px;">⬇️ সমাধান বাকি প্রশ্ন এক্সপোর্ট (৩০টা করে)</button>
+      <label class="field-label">সমাধান ফাইল (JSON) আপলোড</label><input type="file" class="sp-in" accept=".json" multiple>
+      <div class="sp-log hint" style="white-space:pre-line;"></div>`;
+    const q = c => box.querySelector(c), log = t => { q('.sp-log').textContent += t + '\n'; };
+    const load = async () => {
+      const r = await post('bulkSolExport', {});
+      if(!ok(r) || !r.stats){ q('.sp-st').textContent = 'লোড হয়নি: ' + ((r && r.message) || 'নতুন Code.gs ডিপ্লয় করো'); return null; }
+      q('.sp-st').textContent = ['mcq','cq'].map(k => { const c = r.stats[k]; return `${k.toUpperCase()}: মোট ${c.total} · উত্তর আছে ${c.ans} · উত্তর নেই ${c.total - c.ans} · ফাইল থেকে সমাধান ${c.solved}`; }).join('\n');
+      q('.sp-st').style.whiteSpace = 'pre-line';
+      return r;
+    };
+    q('.sp-ex').onclick = async () => {
+      const r = await load(); if(!r) return;
+      if(!r.questions.length) return alert('সমাধান বাকি কোনো প্রশ্ন নেই');
+      const guide = 'প্রতিটা প্রশ্ন সমাধান করে শুধু একটা JSON array ফাইল দাও: [{"id":"(হুবহু)","answer":"A/B/C/D (mcq, options-এর ক্রম অনুযায়ী)","solution":"ধাপে ধাপে বাংলা ব্যাখ্যা, অপশনের অক্ষর উল্লেখ না করে","svg":"দরকার হলে সাদা ব্যাকগ্রাউন্ডের <svg> চিত্র, নইলে খালি"}]। cq হলে answer লাগবে না; solution-এ ক, খ, গ, ঘ সব অংশের পূর্ণ সমাধান দাও। text-এ প্রশ্ন সম্পূর্ণ থাকলে image লিংক থাকলেও সমাধান করো। চিত্রের তথ্য ছাড়া সমাধান অসম্ভব হলে অনুমান না করে ছবি চাও।';
+      for(let i = 0; i < r.questions.length; i += 30){
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify({ instructions:guide, questions:r.questions.slice(i, i + 30) }, null, 1)], { type:'application/json' }));
+        a.download = 'questions_' + (i / 30 + 1) + '.json'; a.click(); await new Promise(z => setTimeout(z, 400));
+      }
+    };
+    q('.sp-in').onchange = async () => {
+      for(const f of q('.sp-in').files){
+        let items; try{ items = JSON.parse((await f.text()).replace(/```json|```/g, '').trim()); }catch(e){ alert(f.name + ': JSON পড়া যায়নি'); continue; }
+        const payload = { items:JSON.stringify(items.questions || items) };
+        const r = await post('bulkSolImport', payload); if(!ok(r)){ alert(f.name + ': সেভ হয়নি ' + ((r && r.message) || '')); continue; }
+        log(`${f.name}: সেভ ${r.saved}, ভুল ফরম্যাট ${r.bad}, মেলেনি ${r.missing}, উত্তরে অমিল ${r.conflicts.length}`);
+        r.conflicts.forEach(c => log(`• ${c.q}… আগে ${c.old}, ফাইলে ${c.now}`));
+        if(r.conflicts.length && confirm('অমিলগুলো যাচাই করে দেখো। ফাইলের উত্তরই বসাব?')) await post('bulkSolImport', Object.assign({ force:'1' }, payload));
+      }
+      q('.sp-in').value = ''; load();
+    };
+    load();
+  }
+  new MutationObserver(() => { const b = el('solPanel'); if(b && !b.firstChild) solPanel(b); }).observe(document.body, { childList:true, subtree:true });
+
   window.pipeOpen = async function(){
     if(el('pipeBox')) return;
     const subj = (el('ruSubj') || {}).innerHTML || Object.entries({ physics:'পদার্থবিজ্ঞান', chemistry:'রসায়ন', mathematics:'গণিত', biology:'জীববিজ্ঞান', ict:'ICT' }).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
@@ -33968,33 +34009,11 @@ body.dark #timerChip{ background:rgba(15,23,42,.35) !important; color:#F8FAFC !i
       <label class="field-label">PDF</label><input type="file" id="ppFile" accept="application/pdf" multiple>
       <button class="btn" id="ppGo" style="margin-top:12px;width:100%;">শুরু করো</button>
       <button class="btn btn-outline" id="ppClose" style="margin-top:6px;width:100%;">বন্ধ</button>
-      <button class="btn btn-gold" id="ppEx" style="margin-top:12px;width:100%;">⬇️ সমাধান বাকি প্রশ্ন এক্সপোর্ট (৩০টা করে ফাইল)</button>
-      <label class="field-label">সমাধান ফাইল (JSON) আপলোড</label><input type="file" id="ppSol" accept=".json" multiple>
       <div id="ppLog" class="hint" style="margin-top:10px;white-space:pre-line;"></div></div>`;
     document.body.appendChild(d);
     el('ppClose').onclick = () => { if(!busy) d.remove(); };
     el('ppGo').onclick = run;
-    el('ppEx').onclick = async () => {
-      const r = await post('solExport', {}); if(!ok(r)) return alert('এক্সপোর্ট হয়নি');
-      if(!r.questions.length) return alert('সমাধান বাকি কোনো প্রশ্ন নেই');
-      const guide = 'প্রতিটা প্রশ্ন সমাধান করে শুধু একটা JSON array ফাইল দাও: [{"id":"(হুবহু)","answer":"A/B/C/D (mcq, options-এর ক্রম অনুযায়ী)","solution":"ধাপে ধাপে বাংলা ব্যাখ্যা, অপশনের অক্ষর উল্লেখ না করে","svg":"দরকার হলে সাদা ব্যাকগ্রাউন্ডের <svg> চিত্র, নইলে খালি"}]। cq হলে answer লাগবে না; solution-এ ক, খ, গ, ঘ সব অংশের পূর্ণ সমাধান দাও। text-এ প্রশ্ন সম্পূর্ণ থাকলে image লিংক থাকলেও সমাধান করো। চিত্রের তথ্য ছাড়া সমাধান অসম্ভব হলে অনুমান না করে ছবি চাও।';
-      for(let i = 0; i < r.questions.length; i += 30){
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([JSON.stringify({ instructions:guide, questions:r.questions.slice(i, i + 30) }, null, 1)], { type:'application/json' }));
-        a.download = 'questions_' + (i / 30 + 1) + '.json'; a.click(); await new Promise(z => setTimeout(z, 400));
-      }
-    };
-    el('ppSol').onchange = async () => {
-      for(const f of el('ppSol').files){
-        let items; try{ items = JSON.parse((await f.text()).replace(/```json|```/g, '').trim()); }catch(e){ alert(f.name + ': JSON পড়া যায়নি'); continue; }
-        const payload = { items:JSON.stringify(items.questions || items) };
-        let r = await post('solImport', payload); if(!ok(r)){ alert(f.name + ': সেভ হয়নি'); continue; }
-        el('ppLog').textContent += `${f.name}: সেভ ${r.saved}, ভুল ফরম্যাট ${r.bad}, মেলেনি ${r.missing}, উত্তরে অমিল ${r.conflicts.length}\n`;
-        r.conflicts.forEach(c => el('ppLog').textContent += `• ${c.q}… আগে ${c.old}, ফাইলে ${c.now}\n`);
-        if(r.conflicts.length && confirm('অমিলগুলো যাচাই করে দেখো। ফাইলের উত্তরই বসাব?')) await post('solImport', Object.assign({ force:'1' }, payload));
-      }
-      el('ppSol').value = '';
-    };
+
     try{ studs = await listStudentsRemote(); }catch(e){ studs = []; }
     const box = el('ppStu'); if(!box) return; box.textContent = '';
     studs.forEach((s, i) => {
