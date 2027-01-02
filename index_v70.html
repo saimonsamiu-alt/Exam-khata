@@ -19353,7 +19353,7 @@ body.dark .trk-fb-saved{background:#3A2F12;color:#F5E6B8;}
         <input type="checkbox" style="width:auto;margin-top:4px;" ${QB.sel.has(x.id) ? 'checked' : ''} onchange="qbTog('${x.id}', this.checked)">
         <div style="flex:1;min-width:0;"><span class="q-tag">${x.kind.toUpperCase()}</span> ${qbBadge(x)}${x.hw ? ' <span class="trk-chip">📌 HW</span>' : ''}${x.board ? ` <span class="trk-chip">🏷️ ${escapeHtml(x.board)}</span>` : ''}${x.years.map(y => ` <span class="trk-chip">📅 ${escapeHtml(y)}</span>`).join('')}<br>
         <span class="meta">${escapeHtml(x.chapter || '—')} › ${escapeHtml(x.topic)}</span><br>${x.flags ? `<span class="trk-chip" style="color:#C98A12;">⚠️ মার্ক ${bnN(x.flags)}</span> ` : ''}${x.imgUrl ? `<a href="${driveImg(x.imgUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">🖼️</a> ` : (x.hasImage ? '🖼️ ' : '')}${escapeHtml(x.text) || '(ছবিসহ প্রশ্ন)'} <a class="link-back" style="font-size:12px;" onclick="qbMark('${x.id}')">⚠️ মিলছে না — মার্ক</a>
-        ${x.kind === 'mcq' ? `<div style="margin-top:4px;">${(x.opts || []).map((o, k) => `<div style="font-size:12.5px;${k === x.correct ? 'font-weight:700;' : 'opacity:.85;'}">${k === x.correct ? '✅' : '▫️'} ${QL[k]}) ${escapeHtml(o)}</div>`).join('')}${(x.correct >= 0 && x.correct <= 3) ? '' : '<div class="trk-note">⚠️ সঠিক উত্তর ঠিক নেই</div>'}</div>` : `<div class="meta" style="margin-top:3px;">${x.model ? '✔️ মডেল উত্তর আছে' : 'মডেল উত্তর নেই'}</div>`}
+        ${x.kind === 'mcq' ? `<div style="margin-top:4px;">${(x.opts || []).map((o, k) => `<div style="font-size:12.5px;${k === x.correct ? 'font-weight:700;' : 'opacity:.85;'}">${k === x.correct ? '✅' : '▫️'} ${QL[k]}) ${escapeHtml(o)}</div>`).join('')}${(x.correct >= 0 && x.correct <= 3) ? '' : '<div class="trk-note">⚠️ সঠিক উত্তর ঠিক নেই</div>'}</div>` : `<div class="meta" style="margin-top:3px;">${x.model ? '✔️ মডেল উত্তর আছে' : 'মডেল উত্তর নেই'}</div>`}<button type="button" class="info-btn" style="margin-top:4px;" onclick="qbAns('${x.id}', this)">📖 উত্তর দেখো</button><div style="display:none;white-space:pre-wrap;line-height:1.7;background:#F5F9FE;color:#1F2A44;border-radius:8px;padding:10px;margin-top:6px;"></div>
         ${isRev ? `<div style="margin-top:6px;display:flex;gap:6px;"><button type="button" class="btn btn-primary" style="padding:5px 12px;font-size:12.5px;" onclick="qbOne('${x.id}','approve')">✅ অনুমোদন</button><button type="button" class="btn btn-outline" style="padding:5px 12px;font-size:12.5px;" onclick="qbOne('${x.id}','remove')">🗑️ মুছো</button></div>` : ''}</div></div>`).join('') || '<div class="empty-state">এই ফিল্টারে কোনো প্রশ্ন নেই।</div>';
     const impBtn = v => `<button type="button" class="btn btn-outline" style="padding:6px 10px;font-size:12.5px;" onclick="qbSet(${v})">${QIMP[v].ic} ${QIMP[v].t}</button>`;
     const filters = `<input type="text" placeholder="প্রশ্নের লেখা / বোর্ড খোঁজো" value="${escapeHtml(QB.q)}" onchange="qbF('q', this.value)">
@@ -33960,7 +33960,9 @@ body.dark #timerChip{ background:rgba(15,23,42,.35) !important; color:#F8FAFC !i
   /* প্রশ্নভান্ডারের সমাধান প্যানেল */
   async function solPanel(box){
     box.innerHTML = `<h2>🧠 সমাধান</h2><div class="sp-st hint">গোনা হচ্ছে…</div>
-      <button class="btn btn-gold sp-ex" style="width:100%;margin-top:8px;">⬇️ সমাধান বাকি প্রশ্ন এক্সপোর্ট (৩০টা করে)</button>
+      <label class="field-label">কোন প্রশ্ন</label><select class="sp-kind"><option value="">MCQ + CQ</option><option value="mcq">শুধু MCQ</option><option value="cq">শুধু CQ</option></select>
+      <label class="field-label">প্রতি ফাইলে কয়টা</label><select class="sp-n"><option value="30">৩০</option><option value="60">৬০</option><option value="100" selected>১০০</option><option value="0">সব এক ফাইলে</option></select>
+      <button class="btn btn-gold sp-ex" style="width:100%;margin-top:8px;">⬇️ সমাধান বাকি প্রশ্ন এক্সপোর্ট</button>
       <label class="field-label">সমাধান ফাইল (JSON) আপলোড</label><input type="file" class="sp-in" accept=".json" multiple>
       <div class="sp-log hint" style="white-space:pre-line;"></div>`;
     const q = c => box.querySelector(c), log = t => { q('.sp-log').textContent += t + '\n'; };
@@ -33974,11 +33976,14 @@ body.dark #timerChip{ background:rgba(15,23,42,.35) !important; color:#F8FAFC !i
     q('.sp-ex').onclick = async () => {
       const r = await load(); if(!r) return;
       if(!r.questions.length) return alert('সমাধান বাকি কোনো প্রশ্ন নেই');
-      const guide = 'প্রতিটা প্রশ্ন সমাধান করে শুধু একটা JSON array ফাইল দাও: [{"id":"(হুবহু)","answer":"A/B/C/D (mcq, options-এর ক্রম অনুযায়ী)","solution":"ধাপে ধাপে বাংলা ব্যাখ্যা, অপশনের অক্ষর উল্লেখ না করে","svg":"দরকার হলে সাদা ব্যাকগ্রাউন্ডের <svg> চিত্র, নইলে খালি"}]। cq হলে answer লাগবে না; solution-এ ক, খ, গ, ঘ সব অংশের পূর্ণ সমাধান দাও। text-এ প্রশ্ন সম্পূর্ণ থাকলে image লিংক থাকলেও সমাধান করো। চিত্রের তথ্য ছাড়া সমাধান অসম্ভব হলে অনুমান না করে ছবি চাও।';
-      for(let i = 0; i < r.questions.length; i += 30){
+      const guide = 'প্রশ্ন বেশি হলে কোড চালিয়ে ভাগে ভাগে নিজে থেকে চালিয়ে যাও, না থেমে, শেষে ডাউনলোডযোগ্য JSON ফাইল দাও। প্রতিটা প্রশ্ন সমাধান করে শুধু একটা JSON array ফাইল দাও: [{"id":"(হুবহু)","answer":"A/B/C/D (mcq, options-এর ক্রম অনুযায়ী)","solution":"ধাপে ধাপে বাংলা ব্যাখ্যা, অপশনের অক্ষর উল্লেখ না করে","svg":"দরকার হলে সাদা ব্যাকগ্রাউন্ডের <svg> চিত্র, নইলে খালি"}]। cq হলে answer লাগবে না; solution-এ ক, খ, গ, ঘ সব অংশের পূর্ণ সমাধান দাও। text-এ প্রশ্ন সম্পূর্ণ থাকলে image লিংক থাকলেও সমাধান করো। চিত্রের তথ্য ছাড়া সমাধান অসম্ভব হলে অনুমান না করে ছবি চাও।';
+      const kind = q('.sp-kind').value, list = r.questions.filter(x => !kind || x.kind === kind);
+      if(!list.length) return alert('এই ধরনের কোনো প্রশ্ন বাকি নেই');
+      const size = Number(q('.sp-n').value) || list.length;
+      for(let i = 0; i < list.length; i += size){
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([JSON.stringify({ instructions:guide, questions:r.questions.slice(i, i + 30) }, null, 1)], { type:'application/json' }));
-        a.download = 'questions_' + (i / 30 + 1) + '.json'; a.click(); await new Promise(z => setTimeout(z, 400));
+        a.href = URL.createObjectURL(new Blob([JSON.stringify({ instructions:guide, questions:list.slice(i, i + size) }, null, 1)], { type:'application/json' }));
+        a.download = 'questions_' + (i / size + 1) + '.json'; a.click(); await new Promise(z => setTimeout(z, 400));
       }
     };
     q('.sp-in').onchange = async () => {
@@ -33995,6 +34000,17 @@ body.dark #timerChip{ background:rgba(15,23,42,.35) !important; color:#F8FAFC !i
     load();
   }
   new MutationObserver(() => { const b = el('solPanel'); if(b && !b.firstChild) solPanel(b); }).observe(document.body, { childList:true, subtree:true });
+
+  window.qbAns = async function(id, btn){
+    const box = btn.nextElementSibling;
+    if(box.style.display !== 'none'){ box.style.display = 'none'; return; }
+    box.style.display = 'block'; box.textContent = 'লোড হচ্ছে…';
+    const r = await post('bulkSolGet', { id });
+    if(!ok(r)){ box.textContent = 'লোড হয়নি'; return; }
+    box.textContent = r.text || (r.fig ? '' : 'এই প্রশ্নের উত্তর/ব্যাখ্যা এখনো দেওয়া হয়নি। সমাধান ফাইল আপলোড করলে এখানে আসবে।');
+    if(r.fig){ const i = document.createElement('img'); i.src = driveImg(r.fig); i.style.cssText = 'display:block;max-width:100%;background:#fff;'; box.appendChild(i); }
+    if(window.renderAllMath) renderAllMath(box);
+  };
 
   window.pipeOpen = async function(){
     if(el('pipeBox')) return;
